@@ -134,6 +134,8 @@ jobs:
         with:
           command: check
       - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify GPL contagion guard on manifests and lockfiles
         run: |
           if grep -iE "(shakmaty|chessground|python-chess|dartchess)" Cargo.toml Cargo.lock app/pubspec.yaml app/pubspec.lock crates/*/Cargo.toml; then
