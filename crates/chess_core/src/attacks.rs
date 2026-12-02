@@ -102,11 +102,7 @@ pub fn is_square_attacked_after(
     let enemy_diag = (board.pieces(attacker_color, PieceKind::Bishop)
         | board.pieces(attacker_color, PieceKind::Queen))
         & live_mask;
-    if !(bishop_attacks(sq, occupancy) & enemy_diag).is_empty() {
-        return true;
-    }
-
-    false
+    !(bishop_attacks(sq, occupancy) & enemy_diag).is_empty()
 }
 
 /// Returns true if `color`'s king is attacked on the current `board`.
