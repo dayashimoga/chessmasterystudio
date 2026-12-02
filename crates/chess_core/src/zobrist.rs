@@ -106,22 +106,21 @@ mod tests {
                 PieceKind::Queen,
                 PieceKind::King,
             ] {
-                for idx in 0..64 {
-                    if let Ok(sq) = Square::from_index(idx) {
-                        assert_eq!(
-                            built.pieces[color.index()][kind.index()][idx as usize],
-                            piece_key(color, kind, sq)
-                        );
+                for (idx, &built_key) in
+                    built.pieces[color.index()][kind.index()].iter().enumerate()
+                {
+                    if let Ok(sq) = Square::from_index(idx as u8) {
+                        assert_eq!(built_key, piece_key(color, kind, sq));
                     }
                 }
             }
         }
-        for c in 0..16 {
+        for (c, &built_key) in built.castling.iter().enumerate() {
             let rights = CastlingRights::from_bits(c as u8);
-            assert_eq!(built.castling[c], castling_key(rights));
+            assert_eq!(built_key, castling_key(rights));
         }
-        for f in 0..8 {
-            assert_eq!(built.ep_file[f], ep_file_key(f as u8));
+        for (f, &built_key) in built.ep_file.iter().enumerate() {
+            assert_eq!(built_key, ep_file_key(f as u8));
         }
     }
 }
