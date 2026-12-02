@@ -199,19 +199,22 @@ jobs:
         with:
           name: studio-ffi-wasm
           path: app/assets/wasm
-      - uses: android-actions/setup-android@v3
-      - name: Install Android NDK & cargo-ndk
-        run: |
-          sdkmanager "ndk;27.0.12077973"
-          cargo install cargo-ndk --locked
-      - name: Build Android JNI native studio_ffi libraries
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
-        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      - name: Install Android NDK & cargo-ndk
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          if [ ! -d "$SDK_ROOT/ndk/27.0.12077973" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "ndk;27.0.12077973"
+          fi
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --locked
+      - name: Build Android JNI native studio_ffi libraries
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
