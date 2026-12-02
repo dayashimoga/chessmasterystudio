@@ -1,0 +1,106 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t5_calculation_scan_01",
+  "tier": 5,
+  "title": "CCT Scan, Attacker Counting & Zwischenzug",
+  "prerequisites": ["t4_tactical_patterns_01"],
+  "concepts": ["cct_scan", "attacker_defender_count", "zwischenzug", "blunder_check"],
+  "estimated_minutes": 16,
+  "items": [
+    {
+      "id": "t5_calculation_scan_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4r1k1/5ppp/2n5/4r3/8/2B5/4R3/4Q1K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Count attackers vs defenders on e5: White has three attackers (Bc3, Re2, Qe1) against Black's two defenders (Nc6, Re8). Capture with your lowest-value attacker first: 1. Bxe5!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c3", "e2", "e1", "e5", "c6", "e8"],
+          "arrows": [
+            { "from": "c3", "to": "e5", "style": "instructional" },
+            { "from": "e2", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "c3e5"
+        },
+        {
+          "explanation": "Black recaptures with the knight: 1... Nxe5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c6", "e5"],
+          "arrows": [
+            { "from": "c6", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "c6e5"
+        },
+        {
+          "explanation": "White continues recapturing along the e-file with 2. Rxe5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e2", "e5"],
+          "arrows": [
+            { "from": "e2", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e2e5"
+        },
+        {
+          "explanation": "Black captures the rook with 2... Rxe5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "e5"],
+          "arrows": [
+            { "from": "e8", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e8e5"
+        },
+        {
+          "explanation": "White's final attacker takes last: 3. Qxe5 leaves White up a clean rook (3 attackers vs 2 defenders)!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "e5"],
+          "arrows": [
+            { "from": "e1", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1e5"
+        }
+      ]
+    },
+    {
+      "id": "t5_calculation_scan_01_ex_1",
+      "kind": "candidate_move_drill",
+      "fen": "r1r3k1/5ppp/3p4/2n5/8/8/1PQ2PPP/2R3K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["b2b4", "c8e8", "b4c5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c5", "c8", "d6", "b2", "b4"],
+          "text": "Nc5 is pinned along the c-file, but defended twice (d6 and Rc8). Don't sacrifice your queen — add a cheaper attacker!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "c2c5": "1. Qxc5 loses your queen for only a pawn and knight after 1... dxc5! Attack the pinned knight with a pawn instead (1. b4)."
+      }
+    },
+    {
+      "id": "t5_calculation_scan_01_ex_2",
+      "kind": "interactive_exercise",
+      "fen": "r2r2k1/b4ppp/3q4/8/2B5/8/3Q1PPP/R3R1K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["e1e8", "d8e8", "d2d6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e1", "e8", "d8", "d6"],
+          "text": "Before trading queens on d6, check all forcing Checks (CCT): can you deflect d8's support with an in-between move?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d2d6": "Trading queens immediately (1. Qxd6 Rxd6) yields only an equal trade. Insert the zwischenzug 1. Re8+ first!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t5_calculation_scan_01_ex_1", "t5_calculation_scan_01_ex_2"]
+  }
+}

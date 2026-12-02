@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t1_board_basics_01",
+  "tier": 1,
+  "title": "Board Coordinates, Lines & Piece Values",
+  "prerequisites": [],
+  "concepts": ["ranks_files_diagonals", "square_colors", "piece_values"],
+  "estimated_minutes": 6,
+  "items": [
+    {
+      "id": "t1_board_basics_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/8/8/8/3Q4/8/8/4K3 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Files run vertically a-h, ranks run horizontally 1-8, and diagonals link same-colored squares. The queen on d4 radiates along all three line types and reaches h8 cleanly on the a1-h8 dark diagonal.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d4", "e5", "f6", "g7", "h8"],
+          "arrows": [
+            { "from": "d4", "to": "h8", "style": "instructional" },
+            { "from": "d4", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d4h8"
+        }
+      ]
+    },
+    {
+      "id": "t1_board_basics_01_ex_1",
+      "kind": "interactive_exercise",
+      "fen": "3q2k1/8/8/8/8/8/8/3RK3 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d1d8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d1", "d8"],
+          "text": "Scan the vertical d-file: the opponent's queen (9 points) stands undefended directly across from your rook (5 points)."
+        }
+      ],
+      "mistake_diagnoses": {
+        "d1a1": "Sliding horizontally misses capturing the undefended queen directly ahead on the d-file."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 1,
+    "item_ids": ["t1_board_basics_01_ex_1"]
+  }
+}

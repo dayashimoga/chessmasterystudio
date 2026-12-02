@@ -1,0 +1,58 @@
+name: Release & Build Provenance
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  ci-gate-and-build:
+    uses: ./.github/workflows/ci.yml
+    with:
+      platform: all
+      build_mode: release
+      arch: auto
+
+  publish-release:
+    name: Collect Artifacts, Checksums & Create Release
+    needs: [ci-gate-and-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Generate top-level SHA256SUMS.txt
+        run: |
+          cd release-artifacts
+          find . -type f ! -name "SHA256SUMS.txt" -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        continue-on-error: true
+        with:
+          subject-path: "release-artifacts/SHA256SUMS.txt"
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          draft: true
+          files: |
+            release-artifacts/SHA256SUMS.txt
+            release-artifacts/chess-mastery-studio-android-release/*
+            release-artifacts/chess-mastery-studio-windows-x64-release/*
+            release-artifacts/chess-mastery-studio-linux-x64-release/*
+            release-artifacts/chess-mastery-studio-macos-release/*
+            release-artifacts/chess-mastery-studio-ios-UNSIGNED-release/*
+            release-artifacts/chess-mastery-studio-web-release/*

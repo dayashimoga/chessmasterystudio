@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t2_check_and_defense_01",
+  "tier": 2,
+  "title": "Check & The Three Legal Defenses",
+  "prerequisites": ["t1_movement_01"],
+  "concepts": ["check", "capture_attacker", "block_check", "king_evasion"],
+  "estimated_minutes": 10,
+  "items": [
+    {
+      "id": "t2_check_and_defense_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/3n4/8/8/8/8/4R3/4K3 b - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black is in check along the open e-file from Re2. One legal defense (beyond moving the king) is interposing a piece between attacker and king: Black blocks with 1... Ne5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "e5", "d7", "e2"],
+          "arrows": [
+            { "from": "e2", "to": "e8", "style": "instructional" },
+            { "from": "d7", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "d7e5"
+        }
+      ]
+    },
+    {
+      "id": "t2_check_and_defense_01_ex_1",
+      "kind": "defensive_resource_trainer",
+      "fen": "4k3/5pp1/8/1b6/8/8/4R3/6K1 b - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["b5e2"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["b5", "e2"],
+          "text": "Before stepping away with your king, check whether you can capture the checking piece directly."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e8d8": "Moving the king misses capturing the undefended checking rook immediately with Bxe2."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 1,
+    "item_ids": ["t2_check_and_defense_01_ex_1"]
+  }
+}

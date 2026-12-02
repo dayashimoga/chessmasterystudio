@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t8_imbalances_01",
+  "tier": 8,
+  "title": "Positional Imbalances: Bishop Pair & Color Domination",
+  "prerequisites": ["t8_weak_squares_outposts_01"],
+  "concepts": ["bishop_pair", "bishop_vs_knight_imbalance", "opposite_colored_bishops"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t8_imbalances_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r3k1/pp3ppp/2n2n2/3p4/2PP4/3BB3/PP3PPP/2R3K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White holds the Bishop Pair against two knights. Playing 1. cxd5 opens the center and diagonals to maximize long-range bishop power!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c4", "d5", "d3", "e3"],
+          "arrows": [
+            { "from": "c4", "to": "d5", "style": "instructional" },
+            { "from": "e3", "to": "a7", "style": "instructional" }
+          ],
+          "auto_play_uci": "c4d5"
+        },
+        {
+          "explanation": "Black centralizes 1... Nxd5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f6", "d5"],
+          "arrows": [
+            { "from": "f6", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "f6d5"
+        },
+        {
+          "explanation": "White sweeps into 2. Be4, dominating both wings simultaneously along the opened h1-a8 diagonal.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d3", "e4", "d5", "b7"],
+          "arrows": [
+            { "from": "d3", "to": "e4", "style": "instructional" },
+            { "from": "e4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "d3e4"
+        }
+      ]
+    },
+    {
+      "id": "t8_imbalances_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "6k1/pp3ppp/8/7n/8/6P1/PP3P1P/3B2K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d1f3", "h5f6", "f3b7"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d1", "f3", "h5", "b7"],
+          "text": "Demonstrate the Bishop vs Knight imbalance across both wings: attack h5 and b7 simultaneously!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "g1f1": "1. Kf1? misses the immediate two-wing bishop double attack: play 1. Bf3! to hit both h5 and b7!"
+      }
+    },
+    {
+      "id": "t8_imbalances_01_ex_2",
+      "kind": "quiet_move_drill",
+      "fen": "5rk1/pp2qppp/2b5/8/4P3/2B2Q2/PP3PPP/5RK1 w - - 0 1",
+      "goal": "positional_improvement",
+      "solution_lines": [["f3g3"]],
+      "acceptable_alternatives": [["f3g4"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f3", "g3", "g7", "c3", "c6"],
+          "text": "In opposite-colored bishop middlegames, attack on YOUR bishop's color! Black's light-squared c6-bishop cannot defend g7."
+        }
+      ],
+      "mistake_diagnoses": {
+        "f1e1": "1. Re1 passively defends e4 instead of pressing your dark-square bishop advantage. Target g7 directly with 1. Qg3!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t8_imbalances_01_ex_1", "t8_imbalances_01_ex_2"]
+  }
+}

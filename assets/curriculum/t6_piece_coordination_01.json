@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t6_piece_coordination_01",
+  "tier": 6,
+  "title": "7th-Rank Rooks, Bad Bishops & Prophylaxis",
+  "prerequisites": ["t6_pawn_structures_01"],
+  "concepts": ["rook_seventh_rank", "good_vs_bad_bishop", "open_file", "prophylaxis"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t6_piece_coordination_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r3k1/pp3ppp/5n2/8/8/5P2/PP4PP/4R1K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White controls the open e-file. Invading with 1. Re7 claims the 7th rank, targeting b7 and confining Black's king to rank 8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "e7", "b7", "f7"],
+          "arrows": [
+            { "from": "e1", "to": "e7", "style": "instructional" },
+            { "from": "e7", "to": "b7", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1e7"
+        },
+        {
+          "explanation": "Black is forced into passive rook defense with 1... Rb8 to protect b7.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c8", "b8", "b7"],
+          "arrows": [
+            { "from": "c8", "to": "b8", "style": "instructional" }
+          ],
+          "auto_play_uci": "c8b8"
+        },
+        {
+          "explanation": "With Black's rook tied down passively, White smoothly centralizes the king via 2. Kf2.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["g1", "f2"],
+          "arrows": [
+            { "from": "g1", "to": "f2", "style": "instructional" }
+          ],
+          "auto_play_uci": "g1f2"
+        }
+      ]
+    },
+    {
+      "id": "t6_piece_coordination_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "6k1/4bppp/2p1p3/3p4/3P1P2/1P2P3/6PP/2B3K1 w - - 0 1",
+      "goal": "positional_improvement",
+      "solution_lines": [["c1a3"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c1", "a3", "e7", "e3", "d4"],
+          "text": "White's dark-squared bishop is hemmed in by e3/d4, whereas Black's e7-bishop roams freely. Trade off your bad bishop!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "c1d2": "Bd2 keeps your bishop trapped behind your own dark-squared pawns. Play Ba3 to exchange your bad bishop for Black's good bishop on e7!"
+      }
+    },
+    {
+      "id": "t6_piece_coordination_01_ex_2",
+      "kind": "quiet_move_drill",
+      "fen": "3r2k1/p4ppp/8/8/2Q5/8/5PPP/6K1 w - - 0 1",
+      "goal": "king_safety",
+      "solution_lines": [["h2h3"]],
+      "acceptable_alternatives": [["g2g3"], ["f2f3"], ["h2h4"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["h2", "h3", "g1", "d8"],
+          "text": "Before hunting Black's a7-pawn, stop Black's sole counterplay resource by giving your king back-rank luft!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "c4a7": "Greedily grabbing 1. Qxa7 walks straight into 1... Rd1# back-rank checkmate! Play a quiet prophylactic luft move such as h3 or g3 first."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t6_piece_coordination_01_ex_1", "t6_piece_coordination_01_ex_2"]
+  }
+}

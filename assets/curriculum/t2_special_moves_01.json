@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t2_special_moves_01",
+  "tier": 2,
+  "title": "Castling, En Passant & Draw Rules",
+  "prerequisites": ["t1_pawns_and_captures_01"],
+  "concepts": ["castling", "en_passant", "fifty_move_rule", "threefold_repetition"],
+  "estimated_minutes": 12,
+  "items": [
+    {
+      "id": "t2_special_moves_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "r3k2r/3p4/8/4P3/8/8/8/R3K2R w KQkq - 0 1",
+      "steps": [
+        {
+          "explanation": "Neither White's king nor h1 rook has moved and f1/g1 are clear and unattacked, so White tucks the king safely away with 1. O-O.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "g1", "h1", "f1"],
+          "arrows": [
+            { "from": "e1", "to": "g1", "style": "instructional" },
+            { "from": "h1", "to": "f1", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1g1"
+        },
+        {
+          "explanation": "Black advances 1... d5 two squares past White's e5 pawn, temporarily opening the d6 en passant target square.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d7", "d5", "d6"],
+          "arrows": [
+            { "from": "d7", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "d7d5"
+        },
+        {
+          "explanation": "Immediately on the very next ply, White can capture the d5 pawn in passing (2. exd6 e.p.), landing on d6.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e5", "d5", "d6"],
+          "arrows": [
+            { "from": "e5", "to": "d6", "style": "instructional" }
+          ],
+          "auto_play_uci": "e5d6"
+        }
+      ]
+    },
+    {
+      "id": "t2_special_moves_01_ex_1",
+      "kind": "interactive_exercise",
+      "fen": "4k3/8/8/2pP4/8/8/8/4K3 w - c6 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d5c6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d5", "c5", "c6"],
+          "text": "Black's c5 pawn just double-stepped on the previous move. Capture en passant onto c6 right now before the window closes!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d5d6": "Advancing d6 leaves the c5 pawn on the board and permanently forfeits your one-ply en passant right."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 1,
+    "item_ids": ["t2_special_moves_01_ex_1"]
+  }
+}

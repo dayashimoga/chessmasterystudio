@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "bundle_version": "2026.12.01",
+  "modules": [
+    "t1_board_basics_01.json",
+    "t1_movement_01.json",
+    "t1_pawns_and_captures_01.json",
+    "t2_check_and_defense_01.json",
+    "t2_checkmates_01.json",
+    "t2_special_moves_01.json",
+    "t3_opening_principles_01.json",
+    "t3_opening_traps_01.json",
+    "t4_forks_and_skewers_01.json",
+    "t4_pins_01.json",
+    "t4_discovered_and_deflection_01.json",
+    "t4_tactical_patterns_01.json",
+    "t5_calculation_scan_01.json",
+    "t5_calculation_tree_01.json",
+    "t6_pawn_structures_01.json",
+    "t6_piece_coordination_01.json",
+    "t6_endgames_01.json",
+    "t6_opposition_endgames_01.json",
+    "t7_advanced_combinations_01.json",
+    "t7_pawn_break_trainer_01.json",
+    "t7_quiet_forced_drills_01.json",
+    "t8_weak_squares_outposts_01.json",
+    "t8_imbalances_01.json",
+    "t8_prophylaxis_01.json",
+    "t9_defensive_resources_01.json",
+    "t9_rook_endgames_01.json",
+    "t9_minor_queen_endgames_01.json"
+  ]
+}

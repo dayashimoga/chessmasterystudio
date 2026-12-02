@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t8_prophylaxis_01",
+  "tier": 8,
+  "title": "Grandmaster Prophylaxis & Counterplay Prevention",
+  "prerequisites": ["t8_imbalances_01"],
+  "concepts": ["prophylaxis", "preventing_counterplay", "square_control"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t8_prophylaxis_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r2rk1/1p1qbppp/p1np1n2/4p3/4P3/1PN1BP2/P1PQB1PP/2KR3R w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White plans a kingside storm, but first asks: 'What does Black want?' Stop Black's ...b5 queenside counterplay prophylactically with 1. a4!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a2", "a4", "b5"],
+          "arrows": [
+            { "from": "a2", "to": "a4", "style": "instructional" },
+            { "from": "a4", "to": "b5", "style": "instructional" }
+          ],
+          "auto_play_uci": "a2a4"
+        },
+        {
+          "explanation": "With ...b5 prevented, Black is reduced to slow maneuvering like 1... Rfd8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f8", "d8"],
+          "arrows": [
+            { "from": "f8", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "f8d8"
+        },
+        {
+          "explanation": "Only now, with opponent counterplay locked down, does White launch 2. g4 safely!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["g2", "g4", "g5"],
+          "arrows": [
+            { "from": "g2", "to": "g4", "style": "instructional" }
+          ],
+          "auto_play_uci": "g2g4"
+        }
+      ]
+    },
+    {
+      "id": "t8_prophylaxis_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "2r2rk1/1p2bppp/p2p1n2/4p3/4P3/2N1BP2/PPPQB1PP/2KR3R w - - 0 1",
+      "goal": "prophylaxis",
+      "solution_lines": [["a2a4"]],
+      "acceptable_alternatives": [["c1b1"], ["a2a3"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["a2", "a4", "b5", "c1"],
+          "text": "Before rushing g4 on the kingside, clamp down on Black's ...b5 queenside break in front of your king!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "g2g4": "1. g4? rushes forward and allows 1... b5!, opening files right against your queenside king. Stop ...b5 first with 1. a4!"
+      }
+    },
+    {
+      "id": "t8_prophylaxis_01_ex_2",
+      "kind": "quiet_move_drill",
+      "fen": "r1bq1rk1/pp2bppp/2np1n2/4p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7",
+      "goal": "prophylaxis",
+      "solution_lines": [["h2h3"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["h2", "h3", "g4", "c8", "f6"],
+          "text": "Control the key g4-square before developing Bc1 so Black can never jump in with ...Bg4 or ...Ng4!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "c1e3": "1. Be3? allows 1... Ng4!, forcing an awkward concession on your dark-squared bishop. Take g4 away first with 1. h3!",
+        "a2a3": "1. a3? allows 1... Bg4!, pinning Nf3 against your queen. Play prophylactic 1. h3! first."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t8_prophylaxis_01_ex_1", "t8_prophylaxis_01_ex_2"]
+  }
+}

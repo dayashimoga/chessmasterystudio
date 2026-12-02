@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t8_weak_squares_outposts_01",
+  "tier": 8,
+  "title": "Weak Squares, Color Complexes & Outpost Exploitation",
+  "prerequisites": ["t6_pawn_structures_01", "t7_pawn_break_trainer_01"],
+  "concepts": ["weak_color_complex", "outpost_exploitation", "pawn_fixation"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t8_weak_squares_outposts_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r2rk1/1p3ppp/p2p1n2/4p3/4P3/2N5/PPP1BPPP/2R2RK1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black's e5 and backward d6 pawns leave a permanent outpost hole on d5. White leaps in with 1. Nd5!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c3", "d5", "d6"],
+          "arrows": [
+            { "from": "c3", "to": "d5", "style": "instructional" },
+            { "from": "d5", "to": "f6", "style": "instructional" }
+          ],
+          "auto_play_uci": "c3d5"
+        },
+        {
+          "explanation": "Black exchanges off the intruding knight with 1... Nxd5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f6", "d5"],
+          "arrows": [
+            { "from": "f6", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "f6d5"
+        },
+        {
+          "explanation": "White recaptures 2. exd5, transforming the outpost into a space-gaining wedge that freezes c6/d6 and opens the c-file!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e4", "d5", "c1", "c7"],
+          "arrows": [
+            { "from": "e4", "to": "d5", "style": "instructional" },
+            { "from": "c1", "to": "c7", "style": "instructional" }
+          ],
+          "auto_play_uci": "e4d5"
+        }
+      ]
+    },
+    {
+      "id": "t8_weak_squares_outposts_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "6k1/pp3ppp/2rp4/2p1p3/4P3/2N2P2/PP4PP/3R2K1 w - - 0 1",
+      "goal": "positional_improvement",
+      "solution_lines": [["c3d5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c3", "d5", "c6", "g8"],
+          "text": "Black's c5 and e5 pawns walked past d5 forever. Jump into the permanent outpost hole while threatening Ne7+!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d1d6": "1. Rxd6? drops the exchange directly to 1... Rxd6! Plant your knight in the unassailable d5 outpost hole first (1. Nd5).",
+        "c3a4": "1. Na4 leaves the central d5 hole vacant; seize the dominant outpost on d5 immediately with 1. Nd5!"
+      }
+    },
+    {
+      "id": "t8_weak_squares_outposts_01_ex_2",
+      "kind": "quiet_move_drill",
+      "fen": "6k1/1p1b1ppp/p7/3p4/P2P4/1P3P2/5KPP/2B5 w - - 0 1",
+      "goal": "positional_improvement",
+      "solution_lines": [["a4a5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["a4", "a5", "b7", "a6"],
+          "text": "Freeze Black's backward b7-pawn and a6-pawn onto light squares matching Black's d7-bishop before activating your bishop."
+        }
+      ],
+      "mistake_diagnoses": {
+        "c1a3": "1. Ba3? lets Black immediately play 1... b5! and trade off the weak pawns. Freeze b7 in place first with 1. a5!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t8_weak_squares_outposts_01_ex_1", "t8_weak_squares_outposts_01_ex_2"]
+  }
+}

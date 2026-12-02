@@ -1,0 +1,40 @@
+# Automated Supply-Chain, Security Advisory & GPL-Prevention Policy (`cargo-deny`)
+# Enforces `LICENSES.md`, `ADR-0002`, and `SECURITY.md` across all Cargo crates.
+
+[graph]
+all-features = true
+targets = []
+
+[advisories]
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unlicense",
+  "Zlib",
+  "Unicode-3.0",
+]
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+  { name = "shakmaty", reason = "GPL-3.0+ library forbidden by ADR-0002 & LICENSES.md" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

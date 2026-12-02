@@ -1,0 +1,460 @@
+# Changelog — Chess Mastery Studio
+
+> **POLICY:** This file is **APPEND-ONLY**. Never overwrite or rewrite historical changelog entries.
+
+---
+
+## [0.0.1-subphase-0.1] — 2026-12-02
+
+### Added
+- Initialized Git repository on `main` with cross-platform `.gitignore` and `.gitattributes`.
+- Created [REQUIREMENTS.md](./REQUIREMENTS.md) defining product vision, target platforms, non-negotiable chess correctness rules (`CR-01`–`CR-07`), functional/non-functional requirements, and Subphase 0.1 acceptance criteria.
+- Created [ARCHITECTURE.md](./ARCHITECTURE.md) defining Rust/Flutter module boundaries, `flutter_rust_bridge` FFI/WASM contract, transaction-based move & animation pipeline, isolated preview layer, GPLv3 containment strategy, and performance budgets.
+- Created foundational Architecture Decision Records in [docs/adr/](./docs/adr/README.md):
+  - `ADR-0001`: Tech Stack Selection and Module Boundaries
+  - `ADR-0002`: Licensing Strategy and GPLv3 Containment
+  - `ADR-0003`: Authoritative Transaction-Based Chess Core & Preview Isolation
+  - `ADR-0004`: Stockfish UCI Integration & Analysis Honesty Contract
+  - `ADR-0005`: Local-First SQLite Persistence & Optional Sync
+- Created [ROADMAP.md](./ROADMAP.md) detailing Stages 0–12 with dependency-aware subphases, acceptance criteria, and complexity-based timeboxes.
+- Initialized append-only [TODO.md](./TODO.md), [CHANGELOG.md](./CHANGELOG.md), and [README.md](./README.md).
+
+---
+
+## [0.0.1-subphase-0.2] — 2026-12-02
+
+### Added
+- Created [CHESS_RULES.md](./CHESS_RULES.md) specifying FIDE laws, transaction DTOs, dedicated pawn/EP edge cases, FEN/SAN/PGN DoS limits, and Perft reference benchmarks.
+- Created [ENGINE_INTEGRATION.md](./ENGINE_INTEGRATION.md) specifying Stockfish UCI state machine, platform execution & iOS constraints, epoch cancellation, White-relative score normalization, threat detection, and post-game move classification thresholds.
+- Created [CURRICULUM.md](./CURRICULUM.md) specifying the 10-tier beginner-to-GM mastery progression, versioned JSON schema, interactive drill types, and Mistake DNA / SRS taxonomy.
+- Created [UI_UX_GUIDELINES.md](./UI_UX_GUIDELINES.md) specifying the three integrated board experiences, responsive layouts, Visual Clarity Mode, custom vector board animations, themes, overlay semantics, and WCAG AA+ accessibility.
+
+### Updated
+- Updated [ROADMAP.md](./ROADMAP.md) status for Subphase 0.1 (`Completed`) and Subphase 0.2 (`Completed - Pending Approval`), and updated [README.md](./README.md) documentation index.
+- Appended Subphase 0.2 execution record to [TODO.md](./TODO.md).
+
+---
+
+## [0.0.1-subphase-0.3] — 2026-12-02
+
+### Added
+- Created [ENGINEERING_CONTRACT.md](./ENGINEERING_CONTRACT.md), [AGENT_GUIDELINES.md](./AGENT_GUIDELINES.md), [SECURITY.md](./SECURITY.md), [TESTING.md](./TESTING.md), and [LICENSES.md](./LICENSES.md).
+- Created repository-wide Antigravity rules in [AGENTS.md](./AGENTS.md).
+- Created 14 specialist agent role definitions under `.agents/agents/` and 4 Antigravity workspace skills under `.agents/skills/` (`chess-core-verification`, `subphase-gate-protocol`, `license-and-gpl-audit`, `board-visual-verification`).
+
+### Updated
+- Updated [ROADMAP.md](./ROADMAP.md) status for Subphase 0.2 (`Completed`) and Subphase 0.3 (`Completed — Pending Approval`), and updated [README.md](./README.md) status and documentation index.
+- Appended Subphase 0.3 execution record to [TODO.md](./TODO.md).
+
+---
+
+## [0.0.1-subphase-0.4] — 2026-12-02
+
+### Added
+- Created Rust Cargo workspace ([Cargo.toml](./Cargo.toml)) with 5 crates (`chess_core`, `analysis_core`, `study_core`, `engine_uci`, `studio_ffi`), strict lints, and initial smoke unit tests.
+- Scaffolded cross-platform Flutter application under `app/` (`android`, `ios`, `windows`, `linux`, `macos`, `web`) with Stage 0 readiness shell ([main.dart](./app/lib/main.dart)) and widget test ([widget_test.dart](./app/test/widget_test.dart)).
+- Created [BUILD_AND_RELEASE.md](./BUILD_AND_RELEASE.md), [CONTRIBUTING.md](./CONTRIBUTING.md), [CODEBASE_MAP.md](./CODEBASE_MAP.md), [ONBOARDING.md](./ONBOARDING.md), and [USER_GUIDE.md](./USER_GUIDE.md).
+- Created GitHub Actions CI/CD workflows ([ci.yml](./.github/workflows/ci.yml) and [release.yml](./.github/workflows/release.yml)) supporting test-before-build gates, manual single-platform/mode selection, standalone artifacts, SHA-256 checksums, and release provenance.
+
+### Updated
+- Updated [LICENSES.md](./LICENSES.md) with `cupertino_icons` (`MIT`) and `flutter_lints` (`BSD-3-Clause`).
+- Updated [ROADMAP.md](./ROADMAP.md) (`Subphase 0.3` Completed, `Subphase 0.4` Completed — Pending Approval), [README.md](./README.md), and [TODO.md](./TODO.md) (append-only).
+
+---
+
+## [0.1.0-subphase-1.1] — 2026-12-02
+
+### Added
+- Implemented `crates/chess_core` Subphase 1.1 foundation:
+  - [`types.rs`](./crates/chess_core/src/types.rs): `PieceId`, `Color`, `PieceKind`, `Square`, `CastlingRights`, `PlacedPiece`, `DrawReason`, `GameStatus`, `PieceDelta`, and `StudioError`.
+  - [`bitboard.rs`](./crates/chess_core/src/bitboard.rs): 64-bit `Bitboard`, non-wrapping shifts, light/dark/file/rank masks, iterators, and const `knight_attacks`, `king_attacks`, `between_squares` tables.
+  - [`zobrist.rs`](./crates/chess_core/src/zobrist.rs): Compile-time deterministic `SplitMix64` Zobrist keys (793 distinct non-zero keys).
+  - [`board.rs`](./crates/chess_core/src/board.rs): Synchronized bitboard + mailbox `BoardState`, `BoardSnapshot`, atomic `apply_primitive_transition` / `revert_primitive_transition` with persistent `PieceId` tracking, and `verify_invariants()`.
+- Added 11 unit tests in [`crates/chess_core/src/lib.rs`](./crates/chess_core/src/lib.rs) covering coordinates, bitboards, Zobrist keys, transpositions, castling/promotion/en-passant undo, atomic error rollback, `PieceIdExhausted`, and invariant checks.
+- Completed independent QA audit and re-audit via `qa-reviewer` (`PASS`).
+
+### Updated
+- Updated [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), [`TODO.md`](./TODO.md) (append-only), and cross-crate smoke tests (`analysis_core`, `study_core`, `studio_ffi`).
+
+---
+
+## [0.1.0-subphase-1.2] — 2026-12-02
+
+### Added
+- Implemented [`crates/chess_core/src/attacks.rs`](./crates/chess_core/src/attacks.rs): pawn, knight, king, rook, bishop, and queen attack queries plus occupancy-aware `is_square_attacked_after` and `is_king_in_check`.
+- Implemented [`crates/chess_core/src/pawn.rs`](./crates/chess_core/src/pawn.rs): dedicated FIDE pawn mechanics (`generate_legal_pawn_moves`, `validate_pawn_move`, `has_legal_en_passant`) covering single/double pushes, blocked paths, diagonal captures, 4-way promotions, pins, check evasions, and en passant horizontal-pin / discovered-check verification.
+- Added exhaustive pawn & attack test suite in [`crates/chess_core/tests/pawn_tests.rs`](./crates/chess_core/tests/pawn_tests.rs) (8 multi-scenario tests covering both colors and forged EP edge cases).
+- Completed independent verification audit and re-audit via `pawn-movement-verifier` (`PASS`), fixing an edge-case bug where a forged friendly-occupied `en_passant_target` could be treated as an EP square.
+
+### Updated
+- Updated [`crates/chess_core/src/types.rs`](./crates/chess_core/src/types.rs) (`IllegalPawnMove`), [`crates/chess_core/src/lib.rs`](./crates/chess_core/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+---
+
+## [0.1.0-subphase-1.3] — 2026-12-02
+
+### Added
+- Implemented [`crates/chess_core/src/movegen.rs`](./crates/chess_core/src/movegen.rs): complete FIDE legal move generation for all pieces, castling, king slider-shadow safety, castling revocation mask, validated `apply_legal_move`, `LegalMove::to_uci`, and `perft` / `perft_no_bulk`.
+- Implemented [`crates/chess_core/src/fen.rs`](./crates/chess_core/src/fen.rs): strict 6-field `parse_fen` and canonical `to_fen` serialization (with castling geometry, EP side/pawn geometry, and non-moving-king-not-in-check validation).
+- Added [`crates/chess_core/tests/perft_tests.rs`](./crates/chess_core/tests/perft_tests.rs) covering fast + deep Perft benchmarks (593M+ nodes across Initial depth 1–6, KiwiPete depth 1–5, Positions 3–6), castling edge cases, king-shadow checks, 19 invalid FEN cases, and `to_uci()` / forged move rejection.
+- Completed independent QA audit and re-audit via `qa-reviewer` (`PASS / APPROVED`).
+
+### Updated
+- Updated [`crates/chess_core/src/board.rs`](./crates/chess_core/src/board.rs), [`crates/chess_core/src/types.rs`](./crates/chess_core/src/types.rs), [`crates/chess_core/src/lib.rs`](./crates/chess_core/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+---
+
+## [0.1.0-subphase-1.4] — 2026-12-02
+
+### Added
+- Implemented [`crates/chess_core/src/san.rs`](./crates/chess_core/src/san.rs): canonical FIDE SAN formatting (`format_san`) with minimal disambiguation and `+` / `#` suffixes.
+- Implemented [`crates/chess_core/src/session.rs`](./crates/chess_core/src/session.rs): epoch-guarded `GameSession`, `MoveIntent` -> `CommittedTransition` delta pipeline, `undo` / `redo` / `jump_to_node` / `promote_variation` / `delete_variation` variation tree, Polyglot / FIDE `fide_repetition_hash`, stalemate/repetition/50-75-move status checks, and isolated `preview_moves_from_session` / `preview_moves_from_fen`.
+- Added [`crates/chess_core/tests/transaction_fuzz_tests.rs`](./crates/chess_core/tests/transaction_fuzz_tests.rs) (9 tests including property-based random game + undo/redo + preview fuzzing).
+- Completed independent QA audit and re-audit via `qa-reviewer` (`PASS / APPROVED`).
+
+### Updated
+- Updated [`crates/chess_core/src/attacks.rs`](./crates/chess_core/src/attacks.rs) (`checking_squares`), [`crates/chess_core/src/board.rs`](./crates/chess_core/src/board.rs) (`BoardSnapshot`), [`crates/chess_core/src/types.rs`](./crates/chess_core/src/types.rs), [`crates/chess_core/src/lib.rs`](./crates/chess_core/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+---
+
+## [0.1.0-subphase-1.5] — 2026-12-02 (Stage 1 Complete)
+
+### Added
+- Implemented `has_insufficient_material` in [`crates/chess_core/src/session.rs`](./crates/chess_core/src/session.rs) covering FIDE dead positions (`K vs K`, `K+N vs K`, `K+B vs K`, same-color bishops) plus `set_comment`, `append_comment`, and `add_nag`.
+- Implemented strict `parse_san` in [`crates/chess_core/src/san.rs`](./crates/chess_core/src/san.rs) with castling, promotion, capture-marker strictness, and `AmbiguousSan`/`InvalidSan` diagnostics.
+- Implemented [`crates/chess_core/src/pgn.rs`](./crates/chess_core/src/pgn.rs): bounded `parse_pgn` & `serialize_pgn` (`2 MB` byte cap, `32`-level iterative RAV cap, `2,000`-ply branch cap), comments, NAGs, sibling/nested variations, and `SetUp`/`FEN` support.
+- Added [`crates/chess_core/tests/pgn_draw_tests.rs`](./crates/chess_core/tests/pgn_draw_tests.rs) covering FIDE insufficient material, SAN parsing, PGN roundtrips, DoS limits, 50,000-comment linear-time merge, oversized FEN rejection, and malformed PGN fuzzing.
+- Completed Stage 1 independent sign-off via `qa-reviewer` (`PASS / APPROVED`) and `security-licensing-auditor` (`PASS`, `cargo audit` 0 CVEs, 0 GPL dependencies).
+
+### Updated
+- Added `MAX_FEN_BYTES` (`1,024` bytes) guard in [`crates/chess_core/src/fen.rs`](./crates/chess_core/src/fen.rs).
+- Updated [`crates/chess_core/src/types.rs`](./crates/chess_core/src/types.rs), [`crates/chess_core/src/lib.rs`](./crates/chess_core/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+---
+
+## [0.2.0-subphase-2.1] — 2026-12-02
+
+### Added
+- Recorded [`docs/adr/ADR-0006-lean-c-abi-and-wasm-bridge.md`](./docs/adr/ADR-0006-lean-c-abi-and-wasm-bridge.md) (user-approved amendment to `ADR-0001`).
+- Implemented [`crates/studio_ffi`](./crates/studio_ffi/src/lib.rs) typed DTOs ([`dto.rs`](./crates/studio_ffi/src/dto.rs)), safe session registry ([`service.rs`](./crates/studio_ffi/src/service.rs)), and C-ABI + WASM linear-memory entrypoints ([`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs)).
+- Implemented Flutter/Dart bridge ([`bridge_models.dart`](./app/lib/src/bridge/bridge_models.dart), [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart), [`studio_bridge_native.dart`](./app/lib/src/bridge/studio_bridge_native.dart), [`studio_bridge_web.dart`](./app/lib/src/bridge/studio_bridge_web.dart)) and WebAssembly JS loader ([`wasm_bridge.js`](./app/web/wasm_bridge.js)).
+- Implemented [`GameSessionController`](./app/lib/src/state/game_session_controller.dart) with strict epoch guards and isolated `PreviewLayerState`.
+- Added live Rust FFI integration tests in [`app/test/bridge_coordinator_test.dart`](./app/test/bridge_coordinator_test.dart) (`4` end-to-end tests passing against `studio_ffi.dll`).
+- Completed independent QA (`qa-reviewer`: `PASS / APPROVED`) and Security/Licensing (`security-licensing-auditor`: `PASS`) audits.
+
+### Updated
+- Updated [`LICENSES.md`](./LICENSES.md) (`serde`/`serde_json` approved, `flutter_rust_bridge` superseded per `ADR-0006`), [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (build `studio_ffi` before `flutter test` & `flutter build web`), [`app/pubspec.yaml`](./app/pubspec.yaml), [`app/web/index.html`](./app/web/index.html), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+---
+
+## [0.2.0-subphase-2.2] — 2026-12-02
+
+### Added
+- Implemented pure-Flutter vector chess piece renderer in [`vector_piece_painter.dart`](./app/lib/src/board/vector_piece_painter.dart) (`VectorPieceWidget`, `VectorPiecePainter`) for all 6 piece kinds × 2 colors across `classicStaunton` and `minimalGeometric` styles.
+- Implemented pure visual coordinate projection in [`board_coordinates.dart`](./app/lib/src/board/board_coordinates.dart) with zero chess logic in Dart.
+- Implemented [`board_theme.dart`](./app/lib/src/board/board_theme.dart) (`StudioBoardTheme`, `BoardThemeRegistry`) with 8 curated themes (`classic`, `wooden`, `marble`, `minimal`, `dark`, `light`, `highContrast`, `colorblindSafe`), procedural wood-grain/marble textures, WCAG `contrastRatio`, and dynamic `previewBadgeText`.
+- Implemented [`chess_board_widget.dart`](./app/lib/src/board/chess_board_widget.dart) (`ChessBoardView`) driven strictly by `BoardSnapshotDto`, keyed by `pieceId`, with inside/outside/hidden coordinates, flip, highlights, `Semantics`, and bounded top-frame `Preview Mode` badge.
+- Implemented responsive [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart) (`StudioShell`) across mobile (`< 600dp`), tablet (`600–899dp`), and desktop (`>= 900dp`) viewports, wired into [`main.dart`](./app/lib/main.dart).
+- Added comprehensive canvas, contrast, flip, responsive, bridge-error, and golden tests in [`board_canvas_test.dart`](./app/test/board_canvas_test.dart) (with golden baseline [`board_classic_and_high_contrast.png`](./app/test/goldens/board_classic_and_high_contrast.png)) and updated [`widget_test.dart`](./app/test/widget_test.dart).
+- Completed independent QA review and re-review via `qa-reviewer` (`PASS / APPROVED`).
+
+### Updated
+- Updated [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+---
+
+## [0.2.0-subphase-2.3] — 2026-12-02 (Stage 2 Complete)
+
+### Added
+- Implemented [`board_animation_state.dart`](./app/lib/src/board/board_animation_state.dart) (`AnimationSpeedPreset`, `BoardAnimationPlan`) and transaction-synced delta animation playback in [`chess_board_widget.dart`](./app/lib/src/board/chess_board_widget.dart) supporting `Moved`, `CastlingRookMoved`, `Captured`, `EnPassantCaptured`, `Promoted`, `Restored`, mid-animation interruption snapping, and reduced-motion (`disableAnimations`) bypass.
+- Added click/tap, drag-and-drop, keyboard cursor navigation (`Arrows`/`Enter`/`Space`/`Escape`), quick UCI entry, and inline file-anchored [`promotion_picker.dart`](./app/lib/src/board/promotion_picker.dart) (`PromotionPickerOverlay`).
+- Implemented screen-reader transition descriptions in [`move_announcement.dart`](./app/lib/src/board/move_announcement.dart) dispatched via `SemanticsService.sendAnnouncement`.
+- Implemented audio themes (`woodThud`, `softFelt`, `crispDigital`, `muted`) and all 6 semantic cues (`move`, `capture`, `check`, `castle`, `promotion`, `illegal`) in [`board_sound_service.dart`](./app/lib/src/audio/board_sound_service.dart), [`board_sound_sink_web.dart`](./app/lib/src/audio/board_sound_sink_web.dart), and [`board_sound_sink_stub.dart`](./app/lib/src/audio/board_sound_sink_stub.dart).
+- Wired Visual Clarity Mode (`V` shortcut & toggle buttons), Undo/Redo/Reset, speed selector, and sound selector in [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart) and [`main.dart`](./app/lib/main.dart).
+- Added comprehensive Subphase 2.3 test suite in [`board_interaction_test.dart`](./app/test/board_interaction_test.dart) (`8` tests including promotion golden [`board_promotion_picker.png`](./app/test/goldens/board_promotion_picker.png)).
+- Completed independent QA audit via `qa-reviewer` (`PASS / APPROVED`).
+
+### Updated
+- Updated [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+---
+
+## [0.3.0-subphase-3.1] — 2026-12-02
+
+### Added
+- Implemented [`crates/engine_uci`](./crates/engine_uci/src/lib.rs) (`#![forbid(unsafe_code)]`, zero `.unwrap()`/`.expect()`) with domain normalization ([`types.rs`](./crates/engine_uci/src/types.rs)), bounded UCI parser + FEN sanitizer + `chess_core` PV-to-SAN converter ([`parser.rs`](./crates/engine_uci/src/parser.rs)), deterministic epoch-guarded UCI state machine ([`machine.rs`](./crates/engine_uci/src/machine.rs)), and native OS subprocess transport ([`process.rs`](./crates/engine_uci/src/process.rs)).
+- Extended [`crates/studio_ffi`](./crates/studio_ffi/src/lib.rs) ([`engine_service.rs`](./crates/studio_ffi/src/engine_service.rs), [`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs)) with native C-ABI engine endpoints (`studio_ffi_engine_*`), WASM `UciStateMachine` endpoints (`studio_wasm_uci_*`), and `isize::MAX` slice boundary hardening.
+- Added dedicated WebWorker isolation ([`stockfish_worker.js`](./app/web/stockfish_worker.js)) and JS loader hooks ([`wasm_bridge.js`](./app/web/wasm_bridge.js)).
+- Implemented Flutter engine bridge & coordinator in [`app/lib/src/engine/`](./app/lib/src/engine/engine_controller.dart) (`engine_models.dart`, `engine_service.dart`, `engine_service_native.dart`, `engine_service_web.dart`, `engine_controller.dart`) with 80ms rapid-scrub debounce, `(sessionId, stateEpoch)` filtering, and honest `Engine Unavailable` reporting.
+- Added Rust & Flutter test suites in [`uci_protocol_tests.rs`](./crates/engine_uci/tests/uci_protocol_tests.rs) (`5` tests) and [`engine_bridge_test.dart`](./app/test/engine_bridge_test.dart) (`2` tests).
+- Completed independent QA (`qa-reviewer`: `PASS / APPROVED`) and Security/Licensing (`security-licensing-auditor`: `PASS / APPROVED`) audits.
+
+### Updated
+- Updated [`crates/engine_uci/Cargo.toml`](./crates/engine_uci/Cargo.toml), [`LICENSES.md`](./LICENSES.md), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+---
+
+## [0.3.0-subphase-3.2] — 2026-12-02
+
+### Added
+- Added `null_move_fen` to [`crates/engine_uci/src/parser.rs`](./crates/engine_uci/src/parser.rs) and `handle_null_move_fen` / `handle_validate_position_fen` across [`crates/studio_ffi`](./crates/studio_ffi/src/engine_service.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Implemented configurable board arrow overlays in [`board_arrows.dart`](./app/lib/src/board/board_arrows.dart) (`best`, `candidate`, `alternative`, `threat` dashed, `defense` cobalt + destination ring) rendered cleanly by [`ChessBoardView`](./app/lib/src/board/chess_board_widget.dart).
+- Implemented [`EvalBarWidget`](./app/lib/src/analysis/eval_bar_widget.dart), [`AnalysisPanelWidget`](./app/lib/src/analysis/analysis_panel_widget.dart), and [`PositionEditorDialog`](./app/lib/src/analysis/position_editor_sheet.dart) enforcing FIDE legality exclusively through Rust `chess_core`.
+- Extended [`EngineController`](./app/lib/src/engine/engine_controller.dart) and [`StudioShell`](./app/lib/src/ui/studio_shell.dart) with Multi-PV `1/3/5` selection, arrow layer toggles, dual-purpose null-move threat search, and Visual Clarity separation.
+- Added [`analysis_mode_test.dart`](./app/test/analysis_mode_test.dart) (`4` tests including golden baseline [`analysis_arrows_and_eval.png`](./app/test/goldens/analysis_arrows_and_eval.png)) and completed independent QA sign-off (`qa-reviewer`: `PASS / APPROVED`).
+
+### Updated
+- Updated [`game_session_controller.dart`](./app/lib/src/state/game_session_controller.dart), [`main.dart`](./app/lib/main.dart), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+
+---
+
+## [0.3.0-subphase-3.3] — 2026-12-02
+
+### Added
+- Implemented deterministic positional/tactical detectors & board heatmaps in [`crates/analysis_core`](./crates/analysis_core/src/lib.rs) (`#![forbid(unsafe_code)]`):
+  - [`types.rs`](./crates/analysis_core/src/types.rs), [`heatmaps.rs`](./crates/analysis_core/src/heatmaps.rs) (`attackers_to_square`, exact SEE `evaluate_square_exchange` with X-ray ray-revelation, `compute_heatmaps_and_exchanges`), [`motifs.rs`](./crates/analysis_core/src/motifs.rs) (`detect_hanging_pieces`, `detect_ray_motifs`, `detect_forks`), and [`structure.rs`](./crates/analysis_core/src/structure.rs) (`analyze_board`, `analyze_fen`, `compute_pawn_structure`, `compute_king_safety`).
+- Exposed `handle_analyze_position` across [`crates/studio_ffi`](./crates/studio_ffi/src/engine_service.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), [`xray_models.dart`](./app/lib/src/analysis/xray_models.dart), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Implemented [`board_heatmap.dart`](./app/lib/src/board/board_heatmap.dart) (`HeatmapMode`, `BoardHeatmapOverlayPainter`), [`xray_panel_widget.dart`](./app/lib/src/analysis/xray_panel_widget.dart) (`XRayPanelWidget`), and `X-Ray` inspector tab integration in [`chess_board_widget.dart`](./app/lib/src/board/chess_board_widget.dart) and [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart).
+- Added Rust integration tests ([`structural_tests.rs`](./crates/analysis_core/tests/structural_tests.rs)) and Flutter FFI/UI/golden tests ([`xray_heatmap_test.dart`](./app/test/xray_heatmap_test.dart), [`board_heatmap_xray.png`](./app/test/goldens/board_heatmap_xray.png)), verified with independent QA sign-off (`qa-reviewer`: `PASS / APPROVED`).
+
+### Updated
+- Updated [`crates/analysis_core/Cargo.toml`](./crates/analysis_core/Cargo.toml), [`crates/studio_ffi/src/lib.rs`](./crates/studio_ffi/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+
+---
+
+## [0.3.0-subphase-3.4] — 2026-12-02 (Stage 3 Complete)
+
+### Added
+- Extended [`crates/chess_core/src/session.rs`](./crates/chess_core/src/session.rs) with `GameSession::nodes` accessor and epoch-guarded `GameSession::set_nags`.
+- Added serialized variation tree & mutation endpoints (`get_variation_tree`, `promote_variation`, `delete_variation`, `set_node_comment`, `set_node_nags`) across [`dto.rs`](./crates/studio_ffi/src/dto.rs), [`service.rs`](./crates/studio_ffi/src/service.rs), [`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), [`bridge_models.dart`](./app/lib/src/bridge/bridge_models.dart), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Extended [`GameSessionController`](./app/lib/src/state/game_session_controller.dart) (`variationTree`, tree mutations, interactive `stepPreviewMove` / `undoPreviewStep` in `PreviewLayerState`).
+- Implemented [`variation_tree_panel.dart`](./app/lib/src/analysis/variation_tree_panel.dart) (`VariationTreePanelWidget`) and wired the `Tree` tab, slow-motion Position Time Machine replay, Before/After comparison + Peek Before board view, and interactive What-If board routing into [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart).
+- Added end-to-end variation/What-If/Time-Machine widget & golden tests in [`variation_time_machine_test.dart`](./app/test/variation_time_machine_test.dart) ([`variation_tree_time_machine.png`](./app/test/goldens/variation_tree_time_machine.png)) and completed independent QA sign-off (`qa-reviewer`: `PASS / APPROVED`).
+
+### Updated
+- Updated [`crates/studio_ffi/src/lib.rs`](./crates/studio_ffi/src/lib.rs), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+
+---
+
+## [0.4.0-subphase-4.1] — 2026-12-02
+
+### Added
+- Created versioned starter curriculum JSON bundle in [`assets/curriculum/`](./assets/curriculum/manifest.json) ([`t1_movement_01.json`](./assets/curriculum/t1_movement_01.json), [`t4_pins_01.json`](./assets/curriculum/t4_pins_01.json), [`t6_endgames_01.json`](./assets/curriculum/t6_endgames_01.json)).
+- Implemented versioned schema validation (`1.0.0`), strict `"instructional_illustration"` provenance enforcement, and `chess_core` FEN/move compiler in [`crates/study_core/src/curriculum.rs`](./crates/study_core/src/curriculum.rs) + [`curriculum_tests.rs`](./crates/study_core/tests/curriculum_tests.rs).
+- Exposed `list_builtin_curriculum` and `compile_curriculum_module` across [`curriculum_service.rs`](./crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), [`curriculum_models.dart`](./app/lib/src/curriculum/curriculum_models.dart), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Added distinct `BoardArrowLayer.instructional` in [`board_arrows.dart`](./app/lib/src/board/board_arrows.dart) and implemented interactive [`lesson_player_widget.dart`](./app/lib/src/curriculum/lesson_player_widget.dart) integrated into [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart) `Learn` tab.
+- Added Subphase 4.1 unit/widget/golden verification in [`curriculum_lesson_player_test.dart`](./app/test/curriculum_lesson_player_test.dart) ([`lesson_player_guided_demo.png`](./app/test/goldens/lesson_player_guided_demo.png)) and completed independent QA sign-off (`qa-reviewer`: `PASS / APPROVED`).
+
+### Updated
+- Updated [`crates/study_core/Cargo.toml`](./crates/study_core/Cargo.toml), [`crates/studio_ffi/src/lib.rs`](./crates/studio_ffi/src/lib.rs), [`variation_tree_time_machine.png`](./app/test/goldens/variation_tree_time_machine.png), [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+
+---
+
+## [0.4.0-subphase-4.2] — 2026-12-02
+
+### Added
+- Implemented stateful [`exercise.rs`](./crates/study_core/src/exercise.rs) (`ExerciseSession`, `ExerciseStateReport`, `ExerciseMoveResult`, `evaluate_checkpoint`, `CheckpointEvaluation`, `ItemAttemptSummary`) in [`crates/study_core`](./crates/study_core/src/lib.rs) backed strictly by `chess_core::GameSession`.
+- Validated & normalized `mistake_diagnoses` UCI keys inside [`curriculum.rs`](./crates/study_core/src/curriculum.rs) and added interactive exercise + checkpoint specs to [`t4_pins_01.json`](./assets/curriculum/t4_pins_01.json) and [`t6_endgames_01.json`](./assets/curriculum/t6_endgames_01.json).
+- Exposed `start_exercise`, `submit_exercise_move`, `request_exercise_hint`, `destroy_exercise`, and `evaluate_checkpoint` across [`curriculum_service.rs`](./crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), [`curriculum_models.dart`](./app/lib/src/curriculum/curriculum_models.dart), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Extended [`lesson_player_widget.dart`](./app/lib/src/curriculum/lesson_player_widget.dart) and [`studio_shell.dart`](./app/lib/src/ui/studio_shell.dart) with `Practice & Checkpoint` mode, direct board exercise moves, sequential learner/auto-reply delta animations, progressive hint reveal + square highlights, wrong-move diagnosis feedback, and checkpoint grading banner.
+- Expanded [`curriculum_tests.rs`](./crates/study_core/tests/curriculum_tests.rs), [`studio_ffi/src/lib.rs`](./crates/studio_ffi/src/lib.rs), and [`curriculum_lesson_player_test.dart`](./app/test/curriculum_lesson_player_test.dart) (`38/38` Flutter tests passing), verified by independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Updated
+- Refreshed [`lesson_player_guided_demo.png`](./app/test/goldens/lesson_player_guided_demo.png) and updated [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+
+
+---
+
+## [0.4.0-subphase-4.3] — 2026-12-02 (Stage 4 Complete)
+
+### Added
+- Implemented [`knowledge.rs`](./crates/study_core/src/knowledge.rs) (`build_concept_dag`, `builtin_notation_symbols`, `builtin_encyclopedia_entries`, `build_builtin_study_atlas`) in [`crates/study_core`](./crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`) with Kahn topological DAG validation, 8 `chess_core`-compiled notation transitions, and 5 searchable encyclopedia articles.
+- Exposed `get_study_atlas` across [`curriculum_service.rs`](./crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](./crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](./app/web/wasm_bridge.js), [`curriculum_models.dart`](./app/lib/src/curriculum/curriculum_models.dart), and [`studio_bridge.dart`](./app/lib/src/bridge/studio_bridge.dart).
+- Implemented [`knowledge_explorer_widget.dart`](./app/lib/src/curriculum/knowledge_explorer_widget.dart) (`NotationExplorerView`, `EncyclopediaExplorerView`, `ConceptDagView`) integrated into [`lesson_player_widget.dart`](./app/lib/src/curriculum/lesson_player_widget.dart) with live checkpoint-driven module unlocking.
+- Expanded [`curriculum_tests.rs`](./crates/study_core/tests/curriculum_tests.rs), [`studio_ffi/src/lib.rs`](./crates/studio_ffi/src/lib.rs), and [`curriculum_lesson_player_test.dart`](./app/test/curriculum_lesson_player_test.dart) (`39/39` Flutter tests passing), verified with independent QA sign-off (`qa-reviewer`: `PASS / APPROVED`).
+
+### Updated
+- Refreshed [`lesson_player_guided_demo.png`](./app/test/goldens/lesson_player_guided_demo.png) and updated [`ROADMAP.md`](./ROADMAP.md), [`README.md`](./README.md), and [`TODO.md`](./TODO.md) (append-only).
+
+### Stage 5 — Subphase 5.1: Tier 1–2 Curriculum Content (2026-12-02)
+- Added five versioned (`schema_version: "1.0.0"`) Tier 1–2 curriculum bundles under `assets/curriculum/`:
+  - `t1_board_basics_01.json` (Board coordinates, files/ranks/diagonals, piece values, and rook file capture drill)
+  - `t1_pawns_and_captures_01.json` (Pawn single/double advance, forward blockage, and diagonal capture mechanics)
+  - `t2_check_and_defense_01.json` (Checking piece detection and the three FIDE check defenses: capture, block, move)
+  - `t2_checkmates_01.json` (Back-rank checkmate, two-rook ladder mate, Queen+King mate, and stalemate trap avoidance)
+  - `t2_special_moves_01.json` (Kingside castling and immediate en passant capture rules)
+- Registered all 8 modules in `assets/curriculum/manifest.json` and `crates/study_core/src/curriculum.rs` (`BUILTIN_CURRICULUM_JSONS`), preserving `t1_movement_01` first for existing Stage 4 UI defaults.
+- Updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, `app/test/curriculum_lesson_player_test.dart`, and refreshed `app/test/goldens/lesson_player_guided_demo.png` for the 8-module list.
+- Passed `cargo fmt --check`, strict `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (58 passed, 1 ignored deep Perft), `cargo audit`, native + WASM `studio_ffi` release builds, `flutter analyze`, `flutter test -j 1` (39/39 passed), `flutter build web --release`, and independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+### Stage 5 — Subphase 5.2: Tier 3–4 Opening Principles & Tactical Patterns (2026-12-02)
+- Added five versioned (`schema_version: "1.0.0"`) Tier 3–4 curriculum bundles under `assets/curriculum/`:
+  - `t3_opening_principles_01.json` (Classical `1. e4 e5 2. Nf3` center & development, kingside castling `O-O`, early `2. Qh5` / `g4` mistake diagnosis)
+  - `t3_opening_traps_01.json` (Punishing premature queen sorties `2... Nc6 3. Bc4 g6`, `3. Qxe5+` royal fork, and Scholar's Mate defense `3... g6`)
+  - `t4_forks_and_skewers_01.json` (Bishop skewer `1. Ba2+`, royal knight fork `1. Nf6+`, and pawn fork `1. d4`)
+  - `t4_discovered_and_deflection_01.json` (Discovered check `1. Bc4+`, overloaded-queen deflection `1. Rxb7 Qxb7 2. Qe8#`, and removal of defender `1. Bxf6 gxf6 2. Qxh7#`)
+  - `t4_tactical_patterns_01.json` (Decoy rook sacrifice `1. Rf8+ Kxf8 2. Ne6+ Kf7 3. Nxc7`, Queen double attack `1. Qd8+`, and back-rank combination `1. Qxd8 Rxd8 2. Rxd8#`)
+- Registered all 13 curriculum bundles in `assets/curriculum/manifest.json` and `BUILTIN_CURRICULUM_JSONS` (`crates/study_core/src/curriculum.rs`), forming an acyclic Concept DAG of 13 nodes and 14 prerequisite edges.
+- Updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, `app/test/curriculum_lesson_player_test.dart`, and refreshed `app/test/goldens/lesson_player_guided_demo.png`.
+- Verified `cargo fmt --check`, strict `cargo clippy --workspace --all-targets -- -D warnings`, WASM clippy, `cargo test --workspace` (58 passed, 1 ignored deep Perft), `cargo audit`, native + WASM `studio_ffi` release builds, `flutter analyze`, `flutter test -j 1` (39/39 passed), `flutter build web --release`, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 5 — Subphase 5.3: Tier 5–6 Strategy, Calculation & Endgames (2026-12-02)
+- Added five versioned (`schema_version: "1.0.0"`) Tier 5–6 curriculum bundles under `assets/curriculum/`:
+  - `t5_calculation_scan_01.json` (CCT attacker-counting capture sequence `1. Bxe5`, cheap pawn attacker on pinned knight `1. b4`, and `zwischenzug` `1. Re8+ Rxe8 2. Qxd6`)
+  - `t5_calculation_tree_01.json` (5-ply forcing calculation tree `1. Rxe8+ ... 3. Rxd8#`, `1. Qxf8+ Kxf8 2. Re8#` mate in 2, and smothered checkmate `1. Qg8+ Rxg8 2. Nf7#`)
+  - `t6_pawn_structures_01.json` (Outpost `1. Nd5 Kf8 2. Rc1`, IQP blockade `1. Nd4`, and central pawn break `8. c4`)
+  - `t6_piece_coordination_01.json` (7th-rank rook `1. Re7`, bad-vs-good bishop trade `1. Ba3`, and quiet luft prophylaxis `1. h3`)
+  - `t6_opposition_endgames_01.json` (Direct king opposition `1. Ke6`, 6th-rank king lead `1. Kd6`/`1. Kf6`, and key-square outflank `1. Kd6 Ke8 2. Ke6`)
+- Registered all 18 curriculum modules in `assets/curriculum/manifest.json` and `BUILTIN_CURRICULUM_JSONS` (`crates/study_core/src/curriculum.rs`), validated an acyclic 18-node / 20-edge Concept DAG, and updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, and `app/test/curriculum_lesson_player_test.dart`.
+- Fixed two `qa-reviewer` tactical findings (`Ra8`/`Ra1` in `t5_calculation_scan_01_ex_2` and `Ra7`/`Nb4` in `t5_calculation_tree_01_ex_1`) and verified `cargo fmt --check`, strict native + WASM `cargo clippy`, `cargo test --workspace` (58 passed, 1 ignored deep Perft), `cargo audit`, native + WASM `studio_ffi` release builds, `flutter analyze`, `flutter test -j 1` (39/39 passed), `flutter build web --release`, and `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 6 — Subphase 6.1: Advanced Combinations & Specialized Drill Trainers (2026-12-02)
+- Enhanced `crates/study_core/src/exercise.rs` with domain-tailored trainer prompts and fallback diagnostics (`trainer_initial_prompt`, `trainer_mistake_fallback`) for `PawnBreakTrainer`, `QuietMoveDrill`, `ForcedMoveDrill`, `CandidateMoveDrill`, and `DefensiveResourceTrainer`.
+- Upgraded `app/lib/src/curriculum/lesson_player_widget.dart` with cross-module Trainer Mode Filter chips (`trainer_filter_all`, `trainer_filter_pawn_break`, `trainer_filter_quiet_move`, `trainer_filter_forced_move`, `trainer_filter_combinations`), direct drill-jump chips (`trainer_jump_<id>`), and active trainer badges (`learn_trainer_kind_chip`).
+- Added three Tier 7 curriculum bundles (`assets/curriculum/t7_advanced_combinations_01.json`, `t7_pawn_break_trainer_01.json`, `t7_quiet_forced_drills_01.json`), bringing the verified catalog to 21 modules and 25 acyclic Concept DAG edges.
+- Updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, and `app/test/curriculum_lesson_player_test.dart` (new Subphase 6.1 E2E trainer filter + `c8=Q` stalemate vs `c8=R!` underpromotion test), rebuilt native + WASM `studio_ffi`, verified `flutter analyze`, 40/40 Flutter tests, `flutter build web --release`, `cargo audit`, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 6 — Subphase 6.2: Positional Mastery (2026-12-02)
+- Added three Tier 8 positional curriculum bundles under `assets/curriculum/`:
+  - `t8_weak_squares_outposts_01.json` (Outpost conversion `1. Nd5 Nxd5 2. exd5`, permanent `d5` hole occupation `1. Nd5`, and `1. a5!` color-complex fixation)
+  - `t8_imbalances_01.json` (Bishop Pair open-board domination `1. cxd5 Nxd5 2. Be4`, two-wing `1. Bf3 Nf6 2. Bxb7`, and opposite-colored bishop initiative `1. Qg3`)
+  - `t8_prophylaxis_01.json` (Prophylactic restriction `1. a4 Rfd8 2. g4`, clamping `...b5` with `1. a4`, and controlling `g4` with `1. h3`)
+- Enriched `crates/study_core/src/knowledge.rs` (`builtin_encyclopedia_entries`, 7 verified entries): linked `isolated_pawn` -> `t6_pawn_structures_01` and added `bishop_pair` -> `t8_imbalances_01` and `prophylaxis_rule` -> `t8_prophylaxis_01`.
+- Registered all 24 modules symmetrically in `assets/curriculum/manifest.json` and `BUILTIN_CURRICULUM_JSONS` (`crates/study_core/src/curriculum.rs`), forming an acyclic 24-node / 29-edge Concept DAG.
+- Updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, and `app/test/curriculum_lesson_player_test.dart`; verified `cargo fmt --check`, strict native + WASM `cargo clippy`, `cargo test --workspace` (58 passed, 1 ignored deep Perft), `cargo audit`, native + WASM `studio_ffi` release builds, `flutter analyze`, `flutter test -j 1` (40/40 passed), `flutter build web --release`, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 6 — Subphase 6.3: Defensive-Resource Trainer & Complex Endgames (2026-12-02)
+- Added dedicated `Defense` trainer filter (`trainer_filter_defense`) in `app/lib/src/curriculum/lesson_player_widget.dart` and bounded Concept DAG card left-indentation (`node.depth.clamp(0, 4) * 12.0`) in `app/lib/src/curriculum/knowledge_explorer_widget.dart` to keep deep skill graphs overflow-free.
+- Added three Tier 9 curriculum bundles (`assets/curriculum/t9_defensive_resources_01.json`, `t9_rook_endgames_01.json`, `t9_minor_queen_endgames_01.json`), covering desperado stalemate (`1. Re3+ Qxe3`), perpetual check (`1. Qh3+ Kg8 2. Qe6+`), opposite-colored bishop fortress (`1. Bc5+`), Lucena 4th-rank Bridge (`2. Rd4!`), Philidor defense (`1... Rc6`), 6th-rank cut-off (`1. Rb6!`), Queen cross-check trade (`1. Qc4+`), wrong-color bishop corner draw (`1... Kh8`), and minor-piece zugzwang (`1. Bf5 Kd5 2. Bc8`).
+- Enriched `crates/study_core/src/knowledge.rs` (`builtin_encyclopedia_entries`, 9 entries) with `lucena_bridge` and `fortress_defense`, and registered all 27 modules symmetrically in `assets/curriculum/manifest.json` and `BUILTIN_CURRICULUM_JSONS` (27 DAG nodes, 34 acyclic edges).
+- Updated `crates/study_core/tests/curriculum_tests.rs`, `crates/studio_ffi/src/lib.rs`, and `app/test/curriculum_lesson_player_test.dart`; resolved `qa-reviewer` `d3c3` diagnosis note; verified `cargo fmt --check`, strict native + WASM `cargo clippy`, `cargo test --workspace` (58 passed, 1 ignored deep Perft), `cargo audit`, native + WASM `studio_ffi` release builds, `flutter analyze`, `flutter test -j 1` (40/40 passed), `flutter build web --release`, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+
+### Stage 7 — Subphase 7.1: Pluggable Coach Adapter & Offline Engine-Grounded Explainer (2026-12-02)
+- Implemented `CoachAdapter` trait, deterministic `OfflineGroundedCoach`, `GroundedPvSummary`, `GroundedCoachFactSheet`, `CoachExplanationResponse`, `build_grounded_fact_sheet`, and `explain_position_with_adapter` in `crates/analysis_core/src/coach.rs` (`#![forbid(unsafe_code)]`), deriving observations strictly from `chess_core` + `PositionXRayReport` and tagging explanations `"structural_facts_only"` offline or `"engine_grounded"` only when genuine UCI PVs are supplied.
+- Exposed `ExplainPositionRequestDto` / `handle_explain_position` (`studio_ffi_explain_position` + `studio_wasm_explain_position`) across `crates/studio_ffi`, `app/web/wasm_bridge.js`, `app/lib/src/bridge/studio_bridge*.dart`, and `app/lib/src/coach/coach_models.dart`.
+- Implemented Dart `CoachAdapter`, `OfflineEngineGroundedCoach`, epoch-guarded `extractGenuinePvLines`, `CoachAdapterRegistry`, and `CoachPanelWidget` integrated into `StudioShell` (`inspector_tab_coach`, focus selectors `Overview`/`Threats`/`Plan`/`King Safety`, provenance badge, and clickable board square highlight chips).
+- Added Rust unit/FFI tests (`structural_tests.rs`, `studio_ffi/src/lib.rs`) and Flutter FFI/widget tests (`app/test/coach_panel_test.dart`), refreshed & visually verified `lesson_player_guided_demo.png` + `variation_tree_time_machine.png`, rebuilt native + WASM `studio_ffi` & Web release bundle, and passed independent `qa-reviewer` audit (`PASS / APPROVED`).
+
+### Stage 7 — Subphase 7.2: Optional LLM Integration, Mistake Diagnosis & Candidate-Move Reasoning (2026-12-02)
+- Implemented `MoveQualityTag`, `CandidateMoveEvalInput`, `CandidateMoveDiagnosis`, `GroundedLlmPromptPayload`, `expected_win_pct_from_score` (`ENGINE_INTEGRATION.md` §6 win% curve), ephemeral `diagnose_candidate_move`, and `build_llm_coach_prompt` in [`coach.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/coach.rs).
+- Exposed `handle_diagnose_candidate_move` and `handle_build_llm_coach_prompt` across [`engine_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/engine_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs) (`studio_ffi_*` + `studio_wasm_*`), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`coach_models.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_models.dart).
+- Implemented cross-platform zero-dependency HTTP transports ([`llm_transport_native.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/llm_transport_native.dart), [`llm_transport_web.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/llm_transport_web.dart)), [`llm_coach_adapter.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/llm_coach_adapter.dart) (`LlmEndpointConfig`, `OptionalLlmCoachAdapter`), and Candidate-Move Diagnosis + Optional LLM settings controls in [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart) & [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Expanded Rust & Flutter test suites (`structural_tests.rs`, `studio_ffi/src/lib.rs`, [`coach_panel_test.dart`](file:///H:/chessmasterystudio/app/test/coach_panel_test.dart)), verified `61/61` Rust workspace tests, `44/44` Flutter tests, `cargo audit`, `flutter analyze`, Web release build, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 7 — Subphase 7.3: Think-Like-a-GM Structured Workflow Mode (2026-12-02 — Stage 7 Complete)
+- Implemented 4-step Think-Like-a-GM evaluation (`GmCandidateMoveInput`, `OpponentReplyResource`, `GmCandidateOutcome`, `GmWorkflowInput`, `GmWorkflowReport`, `collect_opponent_resources`, `evaluate_gm_thinking_workflow`) in [`coach.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/coach.rs), scanning forcing checks, checkmates, captures, and promotions ephemerally through `chess_core::GameSession` + `analysis_core`.
+- Exposed `handle_evaluate_gm_workflow` across [`engine_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/engine_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs) (`studio_ffi_evaluate_gm_workflow` + `studio_wasm_evaluate_gm_workflow`), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`coach_models.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_models.dart).
+- Implemented interactive [`gm_workflow_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/gm_workflow_panel.dart) inside [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart) + [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) with candidate toggles (`1–5`), opponent resource breakdown, pre-commit Blunder Check banner, square highlights, and transaction `Commit` routing (`GameSessionController.submitMove`); also resolved Subphase 7.2 polish (`AbortController` `25s` timeout in [`llm_transport_web.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/llm_transport_web.dart) and `unregister` in [`coach_adapter.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_adapter.dart)).
+- Expanded Rust & Flutter tests (`structural_tests.rs`, `studio_ffi/src/lib.rs`, [`coach_panel_test.dart`](file:///H:/chessmasterystudio/app/test/coach_panel_test.dart)), verified `62/62` Rust workspace tests, `46/46` Flutter tests, `cargo audit`, `flutter analyze`, Web/WASM release build, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+### Stage 8 — Subphase 8.1: Playing Mode — Engine Opponents, Difficulty/Styles, Clocks & Pre-Move (2026-12-02)
+- Implemented `OpponentDifficultyPreset`, `OpponentPlayingStyle`, `StyledEngineMove`, and FIDE-verified Multi-PV line selection (`select_style_move_from_evaluation`) in [`playing.rs`](file:///H:/chessmasterystudio/crates/engine_uci/src/playing.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/engine_uci/src/lib.rs) (`#![forbid(unsafe_code)]`), honoring `ENGINE_INTEGRATION.md` §5.2 without fabricated blunders.
+- Exposed `handle_select_style_move` (`studio_ffi_select_style_move` + `studio_wasm_select_style_move`) across [`engine_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/engine_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`engine_models.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/engine_models.dart).
+- Implemented Playing Mode components under `app/lib/src/play/` ([`play_models.dart`](file:///H:/chessmasterystudio/app/lib/src/play/play_models.dart), [`chess_clock.dart`](file:///H:/chessmasterystudio/app/lib/src/play/chess_clock.dart), [`play_mode_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/play/play_mode_controller.dart), [`play_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/play/play_panel_widget.dart)), pre-move queueing & tint highlights in [`chess_board_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/board/chess_board_widget.dart), `analyseMode` search forwarding in [`engine_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/engine_controller.dart), and `Play` tab + responsive mobile/tablet/desktop `PlayClockBar` integration in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added tests in [`uci_protocol_tests.rs`](file:///H:/chessmasterystudio/crates/engine_uci/tests/uci_protocol_tests.rs), `studio_ffi/src/lib.rs`, and [`play_mode_test.dart`](file:///H:/chessmasterystudio/app/test/play_mode_test.dart), refreshed & visually verified `lesson_player_guided_demo.png` + `variation_tree_time_machine.png`, verified `63/63` Rust tests, `50/50` Flutter tests, `flutter analyze`, `flutter build web --release`, and independent `qa-reviewer` (`PASS / APPROVED`).
+
+
+### Stage 8 — Subphase 8.2: Post-Game Review, Move Classification & Critical Moment Walkthrough (2026-12-02)
+- Implemented authoritative Post-Game Review, `ENGINE_INTEGRATION.md` §6 `W(cp)` / `ΔW` move classification (`Best..Blunder` + `Unreviewed`), `MissedWin`/`MissedDefense` tags, per-side `Accuracy%`, Mistake DNA bucketing, Critical Moment sorting, and `chess_core` terminal checkmate/stalemate resolution (`score mate 0` / empty terminal PV) in [`review.rs`](file:///H:/chessmasterystudio/crates/study_core/src/review.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`), never fabricating accuracy offline.
+- Exposed `handle_evaluate_post_game_review` (`studio_ffi_evaluate_post_game_review` + `studio_wasm_evaluate_post_game_review`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), and [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart).
+- Implemented [`review_models.dart`](file:///H:/chessmasterystudio/app/lib/src/review/review_models.dart), [`post_game_review_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/review/post_game_review_controller.dart), [`post_game_review_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/review/post_game_review_panel.dart), isolated `evaluateFenForReview` on [`engine_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/engine_controller.dart), and 1-click transition buttons in [`play_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/play/play_panel_widget.dart), [`variation_tree_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/analysis/variation_tree_panel.dart), and [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added Rust & Flutter verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`post_game_review_test.dart`](file:///H:/chessmasterystudio/app/test/post_game_review_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `64/64` active Rust tests (`1` deep Perft ignored), `55/55` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 8 — Subphase 8.3: Visualization, Blindfold Chess & Chess Memory Trainer Labs (2026-12-02 — Stage 8 Complete)
+- Implemented authoritative Visualization & Blindfold Labs in [`labs.rs`](file:///H:/chessmasterystudio/crates/study_core/src/labs.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`), including `check_square_color` (`chess_core::Square::is_light`), BFS `compute_knight_shortest_hops` + `check_knight_hop` (`chess_core::knight_attacks`), FEN-verified `grade_memory_reconstruction`, and `GameSession`-verified `BlindfoldLineChallenge` drills.
+- Exposed `get_visualization_labs`, `check_knight_hop`, and `grade_memory_reconstruction` (`studio_ffi_*` + `studio_wasm_*`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`labs_models.dart`](file:///H:/chessmasterystudio/app/lib/src/labs/labs_models.dart).
+- Added `blindfoldHidePieces` to [`chess_board_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/board/chess_board_widget.dart), implemented [`visualization_labs_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/labs/visualization_labs_controller.dart) and [`visualization_labs_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/labs/visualization_labs_panel.dart), and integrated global blindfold toggle + 4-mode Lab panel routing into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added Rust & Flutter verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`visualization_labs_test.dart`](file:///H:/chessmasterystudio/app/test/visualization_labs_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `65/65` active Rust tests (`1` deep Perft ignored), `57/57` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 9 — Subphase 9.1: Opening Repertoire Manager, Opening Tree & Deviation Trainer (2026-12-02)
+- Implemented authoritative Opening Repertoire tree management, `chess_core::parse_pgn` multi-branch compilation, 64-bit Zobrist transposition detection (`transposition_node_ids`), legal theory extension (`add_repertoire_move`), and auto-reply + deviation drill grading (`evaluate_repertoire_drill_move`) in [`repertoire.rs`](file:///H:/chessmasterystudio/crates/study_core/src/repertoire.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`).
+- Exposed `list_builtin_repertoires`, `build_repertoire_from_pgn`, `add_repertoire_move`, and `evaluate_repertoire_drill` (`studio_ffi_*` + `studio_wasm_*`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`repertoire_models.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/repertoire_models.dart).
+- Implemented [`opening_repertoire_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/opening_repertoire_controller.dart) and [`opening_repertoire_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/opening_repertoire_panel.dart) with interactive Opening Tree navigation, Zobrist transposition jumps, custom PGN import, legal board move extension, book arrow hints, and Deviation Trainer integrated into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added Rust & Flutter verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`opening_repertoire_test.dart`](file:///H:/chessmasterystudio/app/test/opening_repertoire_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `66/66` active Rust tests (`1` deep Perft ignored), `59/59` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 9 — Subphase 9.2: Master Game Explorer, Annotated Classics & Endgame Tablebase Lookup (2026-12-02)
+- Implemented authoritative Annotated Classics archive, theme/text search, FIDE-proven endgame termination inspection, and FIDE-legal move-validated Syzygy Tablebase response parsing in [`master_games.rs`](file:///H:/chessmasterystudio/crates/study_core/src/master_games.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`), honoring `ENGINE_INTEGRATION.md` §1 by never fabricating tablebase verdicts offline.
+- Exposed `list_master_games`, `inspect_tablebase_position`, and `parse_tablebase_response` (`studio_ffi_*` + `studio_wasm_*`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`master_games_models.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/master_games_models.dart).
+- Implemented cross-platform HTTPS-only bounded `fetchTablebaseJsonGet` ([`tablebase_http_native.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/tablebase_http_native.dart), [`tablebase_http_web.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/tablebase_http_web.dart)), [`master_games_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/master_games_controller.dart), and [`master_games_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/master_games_panel.dart) with classic stepping, 1-click loading into live `GameSessionController` Analysis Tree, and default-OFF opt-in Syzygy lookup integrated into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added Rust & Flutter verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`master_games_tablebase_test.dart`](file:///H:/chessmasterystudio/app/test/master_games_tablebase_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `67/67` active Rust tests (`1` deep Perft ignored), `61/61` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 9 — Subphase 9.3: Opponent PGN Preparation Studio, Deep Calculation & Personal Study Notebook (2026-12-02)
+- Implemented authoritative multi-game PGN scouting (`analyze_opponent_pgn_dossier`), ephemeral non-mutating branch verification (`verify_deep_calculation_tree` over SAN/UCI moves via `chess_core`), and FIDE FEN/PGN study note validation (`validate_study_note`) in [`prep.rs`](file:///H:/chessmasterystudio/crates/study_core/src/prep.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`).
+- Exposed `sampleOpponentPrepPgn`, `analyzeOpponentPgn`, `verifyDeepCalculation`, and `validateStudyNote` (`studio_ffi_*` + `studio_wasm_*`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`prep_notebook_models.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/prep_notebook_models.dart).
+- Built [`prep_notebook_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/prep_notebook_controller.dart) and [`prep_notebook_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/openings/prep_notebook_panel.dart) wired into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (`open_prep_notebook_button`), enabling Opponent PGN Dossiers + 1-click session load, Deep Calculation verification without live board mutation, and searchable FEN-anchored Study Notes.
+- Added verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`prep_notebook_test.dart`](file:///H:/chessmasterystudio/app/test/prep_notebook_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `68` active Rust tests (`1` ignored deep Perft), `63/63` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 10 — Subphase 10.1: `study_core` Spaced Repetition Scheduler (FSRS) & Mistake DNA Profiler (2026-12-02)
+- Implemented FSRS spaced repetition scheduling (`fsrs_retrievability`, `schedule_fsrs_review`, `recommend_fsrs_rating_from_attempt`), multi-signal Mistake DNA profiling across game phases, motifs, solve latency, hint reliance, and win% loss (`analyze_mistake_dna_profile`), and adaptive due-queue prioritization (`rank_adaptive_review_queue`) in [`adaptive.rs`](file:///H:/chessmasterystudio/crates/study_core/src/adaptive.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`).
+- Exposed `scheduleFsrsReview`, `analyzeMistakeDna`, and `rankAdaptiveQueue` (`studio_ffi_*` + `studio_wasm_*`) across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`adaptive_models.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_models.dart), and [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart).
+- Added Rust & Dart FFI tests in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`adaptive_fsrs_dna_test.dart`](file:///H:/chessmasterystudio/app/test/adaptive_fsrs_dna_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle, verified `69` active Rust tests (`1` ignored deep Perft), `64/64` Flutter tests, `flutter analyze`, `cargo audit`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 10 — Subphase 10.2: Adaptive Training Queue, Weakness Detection & Progress Analytics Dashboard (2026-12-02)
+- Implemented [`adaptive_training_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_training_controller.dart) and 2-tab [`adaptive_analytics_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_analytics_panel.dart) (`Training Queue` + `Mistake DNA & Stats`) wired cleanly into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (`open_adaptive_dashboard_button`, consolidated `_hasOverlayOpen` / `_clearOverlays()` lifecycle).
+- Connected live FSRS scheduling (`Again/Hard/Good/Easy`), simulated day progression (`+1d`), 1-click position loading into `GameSessionController`, phase/motif Mistake DNA weakness breakdown bars, and engine-grounded Post-Game Review telemetry ingestion (`ingestPostGameReview`).
+- Added widget & controller verification in [`adaptive_fsrs_dna_test.dart`](file:///H:/chessmasterystudio/app/test/adaptive_fsrs_dna_test.dart), verified `69` active Rust tests (`1` ignored deep Perft), `flutter analyze` (`0` issues), `65/65` Flutter tests (including all golden snapshots), `flutter build web --release`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+### Stage 11 — Subphase 11.1: Local-First SQLite (`drift`) Hardening, Backup/Export & Optional Self-Hostable Sync (2026-12-02)
+- Added permissive persistence dependencies (`drift`, `sqlite3` [MIT], `path_provider`, `path` [BSD-3-Clause]) to [`pubspec.yaml`](file:///H:/chessmasterystudio/app/pubspec.yaml) and updated [`LICENSES.md`](file:///H:/chessmasterystudio/LICENSES.md) (`58` pub packages and `16` Cargo crates scanned, `0` GPL/AGPL hits, `0` `cargo audit` advisories).
+- Implemented versioned checksum-authenticated backup export and conflict-safe merge (`export_verified_sync_bundle`, `verify_and_merge_sync_bundles`, `validate_sync_endpoint_url`) in [`storage.rs`](file:///H:/chessmasterystudio/crates/study_core/src/storage.rs) and [`lib.rs`](file:///H:/chessmasterystudio/crates/study_core/src/lib.rs) (`#![forbid(unsafe_code)]`), exposed across [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), [`storage_models.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/storage_models.dart), and [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart).
+- Built cross-platform [`studio_database.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/studio_database.dart) (`PRAGMA foreign_keys = ON`, `PRAGMA integrity_check`, indexed SQLite tables, atomic transactions), bounded HTTPS/loopback sync client ([`sync_http_native.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/sync_http_native.dart), [`sync_http_web.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/sync_http_web.dart)), [`storage_sync_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/storage_sync_controller.dart), and [`storage_sync_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/storage_sync_panel.dart) wired into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- Added Rust & Flutter verification in [`curriculum_tests.rs`](file:///H:/chessmasterystudio/crates/study_core/tests/curriculum_tests.rs), `studio_ffi/src/lib.rs`, and [`storage_sync_test.dart`](file:///H:/chessmasterystudio/app/test/storage_sync_test.dart), rebuilt native + WASM `studio_ffi` & Web release bundle (`36.2s`), verified `70` active Rust tests (`1` ignored deep Perft), `flutter analyze` (`0` issues), `67/67` Flutter tests, and obtained `security-licensing-auditor` (`PASS / APPROVED`) + `qa-reviewer` (`PASS / APPROVED`).
+
+
+### Stage 11 — Subphase 11.2: Full Accessibility Audit (Keyboard/Screen Reader/Contrast) & Theme Customization Studio (2026-12-02)
+- Added WCAG 2.1 AA+ contrast audit & automatic safe foreground repair (`auditContrast`, `withWcagSafeForegrounds`, `copyWith`) in [`board_theme.dart`](file:///H:/chessmasterystudio/app/lib/src/board/board_theme.dart) and strengthened `minimal` & `light` dark-square contrast so all 8 built-in presets pass `>= 4.5:1` text/coordinate and `>= 3.0:1` piece separation.
+- Upgraded [`chess_board_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/board/chess_board_widget.dart) with spoken Arrow-key cursor announcements (`SemanticsService.sendAnnouncement`) and structured square `Semantics` exposing `selected`, `in check`, `last move`, `keyboard cursor`, and `focused` state.
+- Built [`theme_studio_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/board/theme_studio_panel.dart) and integrated custom theme overrides & WCAG audit UI into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (`open_theme_studio_button`).
+- Added verification in [`accessibility_theme_studio_test.dart`](file:///H:/chessmasterystudio/app/test/accessibility_theme_studio_test.dart), verified `70` active Rust tests (`1` ignored deep Perft), `flutter analyze` (`0` issues), `70/70` Flutter tests (including all golden PNG snapshots), `flutter build web --release`, and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+
+### Stage 11 — Subphase 11.3: Performance Profiling, Frame-Budget Optimization & Optional 3D Board Evaluation (2026-12-02)
+- Authored [`ADR-0007-2d-vs-3d-board-rendering.md`](file:///H:/chessmasterystudio/docs/adr/ADR-0007-2d-vs-3d-board-rendering.md) (indexed in [`README.md`](file:///H:/chessmasterystudio/docs/adr/README.md)), selecting our zero-dependency 2D vector canvas as primary precision mode plus optional pure-Flutter `Matrix4` 2.5D perspective rendering.
+- Optimized [`chess_board_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/board/chess_board_widget.dart) by isolating `_BoardSquaresPainter` inside `RepaintBoundary`, switching `_BoardSquaresPainter.shouldRepaint` to deep `mapEquals`/`setEquals` equality checks, and adding optional `perspective3dMode` (`false` default so all visual goldens remain unchanged).
+- Built [`frame_budget_monitor.dart`](file:///H:/chessmasterystudio/app/lib/src/performance/frame_budget_monitor.dart) (`FrameBudgetSample`, `FrameBudgetSnapshot`, `FrameBudgetMonitor` tracking 60Hz/120Hz P95 budgets, Rust FFI `< 1 ms` latency probes, and 500 ms notification throttling in `ingestSchedulerTimings` to eliminate idle timing-feedback rebuild loops) and [`performance_3d_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/performance/performance_3d_panel.dart) wired into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (`open_performance_3d_button`).
+- Added telemetry, throttling & 2.5D perspective tests in [`performance_frame_budget_test.dart`](file:///H:/chessmasterystudio/app/test/performance_frame_budget_test.dart), verified `70` active Rust tests (`1` ignored deep Perft), `flutter analyze` (`0` issues), `73/73` Flutter tests (including all golden snapshots), `flutter build web --release` (`37.3s`), and obtained independent `qa-reviewer` sign-off (`PASS / APPROVED`).
+
+
+
+### Stage 12 — Subphase 12.1: Independent Chess Core, Engine Honesty & Visual Regression Audit (2026-12-02)
+- Added targeted runtime unit & integration coverage in [`zobrist.rs`](file:///H:/chessmasterystudio/crates/chess_core/src/zobrist.rs), [`bitboard.rs`](file:///H:/chessmasterystudio/crates/chess_core/src/bitboard.rs), [`transaction_fuzz_tests.rs`](file:///H:/chessmasterystudio/crates/chess_core/tests/transaction_fuzz_tests.rs), and [`pgn_draw_tests.rs`](file:///H:/chessmasterystudio/crates/chess_core/tests/pgn_draw_tests.rs), raising `chess_core` `cargo llvm-cov` coverage to **97.04% lines / 96.60% functions / 95.00% regions** (all `>= 95.00%`).
+- Executed deep release Perft benchmarks (`cargo test -p chess_core --release -- --ignored perft` passed), workspace Rust formatting/Clippy/tests (`74` active passed + `1` deep Perft), boundary/honesty/safety scans (`#![forbid(unsafe_code)]`, zero non-test `.unwrap()`/`.expect()`, zero rule duplication in Dart), Flutter LCOV (`86.85%`, `9,633/11,091`), and all `73/73` Flutter & visual golden tests.
+- Authored [`SUBPHASE_12_1_AUDIT_REPORT.md`](file:///H:/chessmasterystudio/docs/audit/SUBPHASE_12_1_AUDIT_REPORT.md) and obtained dual independent specialist sign-offs (`pawn-movement-verifier` `PASS / APPROVED` + `qa-reviewer` `PASS / APPROVED`).
+
+
+
+### Stage 12 — Subphase 12.2: Security, Untrusted PGN Fuzzing & Full Dependency/GPL License Audit (2026-12-02)
+- Fixed a 1-byte stray-`}` infinite-loop DoS bug in [`pgn.rs`](file:///H:/chessmasterystudio/crates/chess_core/src/pgn.rs) uncovered during fuzzing by rejecting `b'}'` outside `{...}` comments and guarding word-loop index progress (`if i == start`).
+- Added adversarial PGN/FEN fuzzing (`2,000` PGN mutations + `500` FENs) in [`pgn_draw_tests.rs`](file:///H:/chessmasterystudio/crates/chess_core/tests/pgn_draw_tests.rs), UCI binary/newline-injection guards in [`uci_protocol_tests.rs`](file:///H:/chessmasterystudio/crates/engine_uci/tests/uci_protocol_tests.rs), and C-ABI null/UTF-8/`http://`/tampered-checksum tests in [`lib.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/lib.rs).
+- Enforced automated supply-chain and GPL contagion policy in [`deny.toml`](file:///H:/chessmasterystudio/deny.toml), all 5 crate `Cargo.toml`s (`publish = false`), [`.github/workflows/ci.yml`](file:///H:/chessmasterystudio/.github/workflows/ci.yml) (`security-license-audit`), and [`LICENSES.md`](file:///H:/chessmasterystudio/LICENSES.md), achieving `cargo deny check` pass, `cargo audit` `0` advisories (`16` Cargo crates), `0` GPL pub dependencies (`58` packages scanned), and `0` tracked secret leaks.
+- Rebuilt native/WASM `studio_ffi` binaries, confirmed `77` active Rust tests (`1` deep Perft passed in `29.13s`), `chess_core` coverage at **97.22% lines / 97.02% functions / 95.35% regions**, `flutter analyze` `0` issues, `73/73` Flutter tests, authored [`SUBPHASE_12_2_SECURITY_LICENSE_AUDIT.md`](file:///H:/chessmasterystudio/docs/audit/SUBPHASE_12_2_SECURITY_LICENSE_AUDIT.md), and obtained dual independent sign-offs (`security-licensing-auditor` `PASS / APPROVED` + `qa-reviewer` `PASS / APPROVED`).
+
+
+
+### Stage 12 — Subphase 12.3 (Release v0.1.0 Complete): Cross-Platform Release Builds, Provenance & Final Docs (2026-12-02)
+- Hardened the 6-platform CI/Release pipeline in [`ci.yml`](file:///H:/chessmasterystudio/.github/workflows/ci.yml) and [`release.yml`](file:///H:/chessmasterystudio/.github/workflows/release.yml) so every target build (`web`, `android`, `windows`, `linux`, `macos`, `ios-unsigned`) gates on `[test-rust, test-flutter, security-license-audit]`, bundles native `studio_ffi` libraries (`cargo-ndk` `jniLibs`, desktop runner libs, `aarch64-apple-ios` staticlib without Stockfish per `ADR-0002`), and supports consolidated `SHA256SUMS.txt` + SLSA `actions/attest-build-provenance@v2`.
+- Enhanced executable-relative shared library discovery in [`studio_bridge_native.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge_native.dart) (`_openLibrary`) across Windows, macOS (`Contents/Frameworks/`), and Linux (`bundle/lib/`).
+- Built locally verified release artifacts (`target/release/studio_ffi.dll`, `target/release/libstudio_ffi.a`, `app/assets/wasm/studio_ffi.wasm`, and `36`-file `app/build/web` PWA bundle with `app/build/web/SHA256SUMS.txt`), recorded exact byte counts and SHA-256 digests in [`RELEASE_PROVENANCE_v0.1.0.md`](file:///H:/chessmasterystudio/docs/release/RELEASE_PROVENANCE_v0.1.0.md), and synchronized [`USER_GUIDE.md`](file:///H:/chessmasterystudio/USER_GUIDE.md), [`CODEBASE_MAP.md`](file:///H:/chessmasterystudio/CODEBASE_MAP.md), [`BUILD_AND_RELEASE.md`](file:///H:/chessmasterystudio/BUILD_AND_RELEASE.md), [`README.md`](file:///H:/chessmasterystudio/README.md), [`ROADMAP.md`](file:///H:/chessmasterystudio/ROADMAP.md), [`TODO.md`](file:///H:/chessmasterystudio/TODO.md), and [`CHANGELOG.md`](file:///H:/chessmasterystudio/CHANGELOG.md).
+- Confirmed final verification (`77` active Rust tests, `cargo deny check`, `cargo audit` `0` advisories, `flutter analyze` `0` issues, `73/73` Flutter & golden tests, `flutter build web --release`) and obtained dual independent sign-offs (`security-licensing-auditor` `PASS / APPROVED` + `qa-reviewer` `PASS / APPROVED`), completing Stages 0–12 (`Release v0.1.0`).

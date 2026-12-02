@@ -1,0 +1,362 @@
+name: CI & Multi-Platform Build Matrix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      platform:
+        description: "Target platform to build"
+        required: false
+        default: "all"
+        type: string
+      build_mode:
+        description: "Build configuration"
+        required: false
+        default: "release"
+        type: string
+      arch:
+        description: "Target architecture (where selectable)"
+        required: false
+        default: "auto"
+        type: string
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: "Target platform to build"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - android
+          - windows
+          - linux
+          - macos
+          - ios
+          - web
+      build_mode:
+        description: "Build configuration"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+      arch:
+        description: "Target architecture (where selectable)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - x64
+          - arm64
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.38.4"
+  RUST_TOOLCHAIN: "stable"
+
+jobs:
+  test-rust:
+    name: Rust Lint, Unit & WASM Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy strict check
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --verbose
+      - name: Check WASM target compilation
+        run: cargo check --workspace --target wasm32-unknown-unknown
+
+  test-flutter:
+    name: Flutter Analyze & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build studio_ffi shared library for Dart FFI tests
+        run: cargo build --release -p studio_ffi
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install Dart dependencies
+        working-directory: app
+        run: flutter pub get
+      - name: Analyze Dart code
+        working-directory: app
+        run: flutter analyze
+      - name: Run Flutter tests with coverage
+        working-directory: app
+        run: flutter test --coverage --reporter expanded
+      - name: Upload Flutter test coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-test-coverage
+          path: app/coverage/lcov.info
+          if-no-files-found: ignore
+
+  security-license-audit:
+    name: Security, Advisories & GPL License Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+      - uses: rustsec/audit-check@v2
+      - name: Verify GPL contagion guard on manifests and lockfiles
+        run: |
+          if grep -iE "(shakmaty|chessground|python-chess|dartchess)" Cargo.toml Cargo.lock app/pubspec.yaml app/pubspec.lock crates/*/Cargo.toml; then
+            echo "ERROR: Prohibited GPL dependency detected!"
+            exit 1
+          fi
+
+  build-web:
+    name: Build Web/PWA (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'web' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust WASM core
+        run: |
+          cargo build -p studio_ffi --target wasm32-unknown-unknown --release
+          mkdir -p app/assets/wasm
+          cp target/wasm32-unknown-unknown/release/studio_ffi.wasm app/assets/wasm/studio_ffi.wasm
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build Flutter Web
+        working-directory: app
+        run: |
+          flutter pub get
+          if [ "${{ inputs.build_mode || 'release' }}" = "debug" ]; then
+            flutter build web --profile
+          else
+            flutter build web --release
+          fi
+      - name: Generate SHA-256 checksums
+        working-directory: app/build/web
+        run: find . -type f -print0 | sort -z | xargs -0 sha256sum > ../../web-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-web-${{ inputs.build_mode || 'release' }}
+          path: |
+            app/build/web/**
+            app/web-sha256.txt
+
+  build-android:
+    name: Build Android (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK & cargo-ndk
+        run: |
+          sdkmanager "ndk;27.0.12077973"
+          cargo install cargo-ndk --locked
+      - name: Build Android JNI native studio_ffi libraries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build Android APK / AAB
+        working-directory: app
+        run: |
+          flutter pub get
+          if [ "${{ inputs.build_mode || 'release' }}" = "debug" ]; then
+            flutter build apk --debug
+          else
+            flutter build apk --release
+            flutter build appbundle --release
+          fi
+      - name: Generate SHA-256 checksums
+        working-directory: app
+        run: |
+          mkdir -p dist/android
+          find build/app/outputs -type f \( -name "*.apk" -o -name "*.aab" \) -exec cp {} dist/android/ \;
+          cd dist/android && sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-android-${{ inputs.build_mode || 'release' }}
+          path: app/dist/android/*
+
+  build-windows:
+    name: Build Windows (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust release libraries
+        run: cargo build --workspace --release
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build Flutter Windows & bundle studio_ffi.dll
+        working-directory: app
+        shell: pwsh
+        run: |
+          flutter pub get
+          $mode = "${{ inputs.build_mode || 'release' }}"
+          flutter build windows --$mode
+          $outDir = "build/windows/x64/runner/" + ($mode.Substring(0,1).ToUpper() + $mode.Substring(1))
+          Copy-Item "../target/release/studio_ffi.dll" "$outDir/studio_ffi.dll" -Force
+          Get-ChildItem -Path $outDir -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $($_.Path)" } | Out-File -Encoding utf8 windows-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-windows-x64-${{ inputs.build_mode || 'release' }}
+          path: |
+            app/build/windows/x64/runner/**
+            app/windows-sha256.txt
+
+  build-linux:
+    name: Build Linux (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust libraries
+        run: cargo build --workspace --release
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build Flutter Linux
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build linux --${{ inputs.build_mode || 'release' }}
+      - name: Package portable Linux bundle & checksum
+        working-directory: app
+        run: |
+          mkdir -p dist/linux
+          BUNDLE_DIR="build/linux/x64/${{ inputs.build_mode || 'release' }}/bundle"
+          mkdir -p "$BUNDLE_DIR/lib"
+          cp ../target/release/libstudio_ffi.so "$BUNDLE_DIR/lib/libstudio_ffi.so"
+          tar -czf dist/linux/chess-mastery-studio-linux-x64-${{ inputs.build_mode || 'release' }}.tar.gz -C "$BUNDLE_DIR" .
+          cd dist/linux && sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-linux-x64-${{ inputs.build_mode || 'release' }}
+          path: app/dist/linux/*
+
+  build-macos:
+    name: Build macOS (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust libraries
+        run: cargo build --workspace --release
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build Flutter macOS
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build macos --${{ inputs.build_mode || 'release' }}
+      - name: Bundle libstudio_ffi.dylib & checksum macOS bundle
+        working-directory: app
+        run: |
+          mkdir -p dist/macos
+          MODE_CAP=$(echo "${{ inputs.build_mode || 'release' }}" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+          mkdir -p "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app/Contents/Frameworks"
+          cp ../target/release/libstudio_ffi.dylib "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app/Contents/Frameworks/libstudio_ffi.dylib"
+          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app" "dist/macos/chess-mastery-studio-macos-${{ inputs.build_mode || 'release' }}.app.zip"
+          cd dist/macos && shasum -a 256 * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-macos-${{ inputs.build_mode || 'release' }}
+          path: app/dist/macos/*
+
+  build-ios-unsigned:
+    name: Build iOS Unsigned/Simulator (${{ inputs.build_mode || 'release' }})
+    needs: [test-rust, test-flutter, security-license-audit]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'ios' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust iOS static library (no Stockfish subprocess per ADR-0002)
+        run: cargo build -p studio_ffi --target aarch64-apple-ios --release
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Build unsigned iOS runner (no codesign)
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ios --${{ inputs.build_mode || 'release' }} --no-codesign
+      - name: Package explicitly labeled unsigned iOS artifact
+        working-directory: app
+        run: |
+          mkdir -p dist/ios
+          ditto -c -k --sequesterRsrc --keepParent "build/ios/iphoneos/Runner.app" "dist/ios/chess-mastery-studio-ios-UNSIGNED-${{ inputs.build_mode || 'release' }}.app.zip"
+          cd dist/ios && shasum -a 256 * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-ios-UNSIGNED-${{ inputs.build_mode || 'release' }}
+          path: app/dist/ios/*

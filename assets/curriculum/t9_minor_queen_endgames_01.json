@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t9_minor_queen_endgames_01",
+  "tier": 9,
+  "title": "Minor-Piece & Queen Endgames: Zugzwang & Fortress Conversion",
+  "prerequisites": ["t8_imbalances_01", "t9_rook_endgames_01"],
+  "concepts": ["wrong_rook_pawn_bishop", "queen_endgame_conversion", "minor_piece_zugzwang"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t9_minor_queen_endgames_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "6k1/8/2P5/2K5/8/8/q7/5Q2 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "To convert a passed pawn in a Queen endgame, seek a cross-check forcing the Queens off! 1. Qc4+ is backed by Kc5 and skewers Qa2.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f1", "c4", "c5", "a2", "g8"],
+          "arrows": [
+            { "from": "f1", "to": "c4", "style": "instructional" },
+            { "from": "c4", "to": "g8", "style": "instructional" },
+            { "from": "c4", "to": "a2", "style": "instructional" }
+          ],
+          "auto_play_uci": "f1c4"
+        },
+        {
+          "explanation": "Moving the king drops Qa2 immediately, so Black is forced to trade queens with 1... Qxc4+.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a2", "c4"],
+          "arrows": [
+            { "from": "a2", "to": "c4", "style": "instructional" }
+          ],
+          "auto_play_uci": "a2c4"
+        },
+        {
+          "explanation": "After 2. Kxc4, Black's king is far outside the square of c6 and White promotes easily.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c5", "c4", "c6"],
+          "arrows": [
+            { "from": "c5", "to": "c4", "style": "instructional" },
+            { "from": "c6", "to": "c8", "style": "instructional" }
+          ],
+          "auto_play_uci": "c5c4"
+        }
+      ]
+    },
+    {
+      "id": "t9_minor_queen_endgames_01_ex_1",
+      "kind": "defensive_resource_trainer",
+      "fen": "6k1/8/5KBP/8/8/8/8/8 b - - 0 1",
+      "goal": "draw_wrong_bishop",
+      "solution_lines": [["g8h8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["g6", "h8", "h6"],
+          "text": "White's g6-bishop moves ONLY on light squares and can never control the dark corner h8! Tuck your king into the corner."
+        }
+      ],
+      "mistake_diagnoses": {
+        "g8f8": "1... Kf8? leaves the corner and allows 2. h7!, cutting your king off from h8 and letting the h-pawn promote! Step into 1... Kh8!"
+      }
+    },
+    {
+      "id": "t9_minor_queen_endgames_01_ex_2",
+      "kind": "quiet_move_drill",
+      "fen": "8/1p6/1P6/8/1K1k4/8/2B5/8 w - - 0 1",
+      "goal": "win_endgame",
+      "solution_lines": [["c2f5", "d4d5", "f5c8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c2", "f5", "c8", "b7"],
+          "text": "Reroute your bishop cleanly to c8 to attack b7 from behind while putting Black in zugzwang!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "b4b5": "1. Kb5? allows 1... Kc3!, counterattacking Bc2 with tempo and delaying your Bc8 plan. Reroute via 1. Bf5! immediately."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t9_minor_queen_endgames_01_ex_1", "t9_minor_queen_endgames_01_ex_2"]
+  }
+}

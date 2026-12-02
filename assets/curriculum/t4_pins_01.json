@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t4_pins_01",
+  "tier": 4,
+  "title": "Absolute vs. Relative Pins",
+  "prerequisites": ["t1_movement_01"],
+  "concepts": ["pin", "absolute_pin", "attacker_stacking"],
+  "estimated_minutes": 12,
+  "items": [
+    {
+      "id": "t4_pins_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/p2n4/8/8/8/3B4/4P3/4K2R w K - 0 1",
+      "steps": [
+        {
+          "explanation": "Black's knight on d7 sits directly in front of the king on e8. Moving Bb5 creates an absolute pin along the a4-e8 diagonal.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d7", "e8", "b5"],
+          "arrows": [
+            { "from": "d3", "to": "b5", "style": "instructional" },
+            { "from": "b5", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d3b5"
+        },
+        {
+          "explanation": "The knight on d7 is now legally immobilized: moving it would expose e8 to check. Black challenges the bishop with 1... a6.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["b5", "d7", "e8", "a6"],
+          "arrows": [
+            { "from": "a7", "to": "a6", "style": "instructional" }
+          ],
+          "auto_play_uci": "a7a6"
+        },
+        {
+          "explanation": "Even under challenge on b5, White can immediately capture on d7 with check or maintain the pin pressure along the diagonal.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["b5", "d7", "e8"],
+          "arrows": [
+            { "from": "b5", "to": "d7", "style": "instructional" }
+          ],
+          "auto_play_uci": "b5d7"
+        }
+      ]
+    },
+    {
+      "id": "t4_pins_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "4k3/4b3/8/8/8/8/8/R5K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["a1e1", "e8f8", "e1e7"]],
+      "acceptable_alternatives": [["a1e1", "e8d7", "e1e7"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e7", "e8"],
+          "text": "Look at Black's bishop on e7 and king on e8 on the same file."
+        },
+        {
+          "level": 2,
+          "highlights": ["a1", "e1"],
+          "text": "Slide your rook to e1 to pin the undefended bishop directly to its king."
+        }
+      ],
+      "mistake_diagnoses": {
+        "a1a7": "Moving the rook to a7 attacks nothing while allowing Black's bishop to escape the e-file pin."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t4_pins_01_ex_1"]
+  }
+}

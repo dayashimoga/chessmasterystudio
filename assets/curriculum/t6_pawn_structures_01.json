@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t6_pawn_structures_01",
+  "tier": 6,
+  "title": "Pawn Structures, Outposts & Central Pawn Breaks",
+  "prerequisites": ["t5_calculation_tree_01"],
+  "concepts": ["isolated_pawn", "outpost", "backward_pawn", "pawn_break"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t6_pawn_structures_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "3r2k1/pp3ppp/3p4/4p3/8/2N1P3/PP3PPP/3R2K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black's d6-pawn is backward on a half-open file, leaving d5 permanently safe from enemy pawns. White plants 1. Nd5 into the outpost!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c3", "d5", "d6"],
+          "arrows": [
+            { "from": "c3", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "c3d5"
+        },
+        {
+          "explanation": "Black activates the king toward the center with 1... Kf8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["g8", "f8"],
+          "arrows": [
+            { "from": "g8", "to": "f8", "style": "instructional" }
+          ],
+          "auto_play_uci": "g8f8"
+        },
+        {
+          "explanation": "Now 2. Rc1 claims the open c-file, combining outpost dominance on d5 with 7th-rank entry threats on c7.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c1", "c7", "d5"],
+          "arrows": [
+            { "from": "d1", "to": "c1", "style": "instructional" },
+            { "from": "c1", "to": "c7", "style": "instructional" }
+          ],
+          "auto_play_uci": "d1c1"
+        }
+      ]
+    },
+    {
+      "id": "t6_pawn_structures_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "3r2k1/pp3ppp/4p3/3p4/8/4P3/PP2NPPP/3R2K1 w - - 0 1",
+      "goal": "positional_improvement",
+      "solution_lines": [["e2d4"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e2", "d4", "d5"],
+          "text": "Blockade Black's isolated d5-pawn on the square directly in front of it so it can never advance."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e2f4": "Playing Nf4 lets Black push ...d4 or ...e5 to dissolve the isolated pawn weakness. Blockade directly on d4!"
+      }
+    },
+    {
+      "id": "t6_pawn_structures_01_ex_2",
+      "kind": "pawn_break_trainer",
+      "fen": "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/3BPN2/1PPN1PPP/R1BQ1RK1 w - - 0 8",
+      "goal": "central_break",
+      "solution_lines": [["c2c4"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c2", "c4", "d5"],
+          "text": "Strike at Black's d5 pawn center using the pawn lever that undermines d5 while keeping your queenside intact."
+        }
+      ],
+      "mistake_diagnoses": {
+        "b2b4": "Pushing 8. b4 prematurely hangs the undefended b4-pawn directly to 8... Bxb4 or 8... Nxb4! Challenge d5 with 8. c4."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t6_pawn_structures_01_ex_1", "t6_pawn_structures_01_ex_2"]
+  }
+}

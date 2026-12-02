@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t6_opposition_endgames_01",
+  "tier": 6,
+  "title": "King Opposition & Key Squares in Pawn Endgames",
+  "prerequisites": ["t6_endgames_01", "t6_piece_coordination_01"],
+  "concepts": ["opposition", "key_squares", "king_pawn_endgame"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t6_opposition_endgames_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/8/8/3K4/4P3/8/8/8 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White's king leads in front of the e4-pawn. Moving 1. Ke6 seizes direct opposition facing e8 with one empty square between the kings.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d5", "e6", "e8"],
+          "arrows": [
+            { "from": "d5", "to": "e6", "style": "instructional" },
+            { "from": "e6", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d5e6"
+        },
+        {
+          "explanation": "Black's king is forced to yield the critical squares by stepping aside: 1... Kf8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "f8"],
+          "arrows": [
+            { "from": "e8", "to": "f8", "style": "instructional" }
+          ],
+          "auto_play_uci": "e8f8"
+        },
+        {
+          "explanation": "White outflanks to 2. Kd7, taking control of e8 so the e-pawn can march all the way to promotion.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d7", "e8"],
+          "arrows": [
+            { "from": "e6", "to": "d7", "style": "instructional" },
+            { "from": "d7", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "e6d7"
+        }
+      ]
+    },
+    {
+      "id": "t6_opposition_endgames_01_ex_1",
+      "kind": "forced_move_drill",
+      "fen": "4k3/8/8/4K3/4P3/8/8/8 w - - 0 1",
+      "goal": "win_endgame",
+      "solution_lines": [["e5d6"]],
+      "acceptable_alternatives": [["e5f6"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e5", "d6", "f6"],
+          "text": "Keep your king ahead of the pawn! Advance the king to the 6th rank before pushing the e-pawn."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e4e5": "Pushing 1. e5 allows 1... Ke7!, seizing the key squares in front of the pawn and holding a stalemate draw."
+      }
+    },
+    {
+      "id": "t6_opposition_endgames_01_ex_2",
+      "kind": "forced_move_drill",
+      "fen": "8/5k2/8/3KP3/8/8/8/8 w - - 0 1",
+      "goal": "win_endgame",
+      "solution_lines": [["d5d6", "f7e8", "d6e6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d5", "d6", "e6", "e8"],
+          "text": "1. e6+ allows ...Ke7! Instead, step your king to the 6th rank to fight directly for e6."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e5e6": "Checking prematurely with 1. e6+ lets Black step to 1... Ke7! and force a draw. Advance your king with 1. Kd6 first!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t6_opposition_endgames_01_ex_1", "t6_opposition_endgames_01_ex_2"]
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t3_opening_principles_01",
+  "tier": 3,
+  "title": "Opening Principles: Center, Development & Castling",
+  "prerequisites": ["t1_movement_01", "t2_special_moves_01"],
+  "concepts": ["center_control", "piece_development", "king_safety_castling"],
+  "estimated_minutes": 14,
+  "items": [
+    {
+      "id": "t3_opening_principles_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "steps": [
+        {
+          "explanation": "Open by claiming central space with 1. e4, staking a pawn in the center and freeing both your queen and f1-bishop.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e4", "d5", "f5"],
+          "arrows": [
+            { "from": "e2", "to": "e4", "style": "instructional" },
+            { "from": "e4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e2e4"
+        },
+        {
+          "explanation": "Black answers symmetrically with 1... e5 to contest central squares and open lines for minor pieces.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e5", "d4", "f4"],
+          "arrows": [
+            { "from": "e7", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e7e5"
+        },
+        {
+          "explanation": "Develop knights toward the center (2. Nf3): it attacks e5 immediately and clears the kingside for early castling.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f3", "e5", "d4", "g1"],
+          "arrows": [
+            { "from": "g1", "to": "f3", "style": "instructional" },
+            { "from": "f3", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "g1f3"
+        }
+      ]
+    },
+    {
+      "id": "t3_opening_principles_01_ex_1",
+      "kind": "interactive_exercise",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+      "goal": "king_safety",
+      "solution_lines": [["e1g1"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e1", "g1", "h1"],
+          "text": "Both kingside minor pieces are already developed. What special move secures your king and activates the h1-rook?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "g2g4": "Pushing g4 before castling weakens your own kingside pawn shelter instead of securing the king with O-O."
+      }
+    },
+    {
+      "id": "t3_opening_principles_01_ex_2",
+      "kind": "interactive_exercise",
+      "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "goal": "development",
+      "solution_lines": [["g1f3"]],
+      "acceptable_alternatives": [["b1c3"], ["f1c4"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["g1", "f3", "e5"],
+          "text": "Develop a kingside minor piece toward the center while putting immediate pressure on e5."
+        }
+      ],
+      "mistake_diagnoses": {
+        "d1h5": "2. Qh5 brings the queen out prematurely; Black defends comfortably with ...Nc6 and gains time chasing the queen later."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t3_opening_principles_01_ex_1", "t3_opening_principles_01_ex_2"]
+  }
+}

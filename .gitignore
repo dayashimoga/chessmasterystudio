@@ -1,0 +1,76 @@
+# Operating System
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors & IDEs (keep .agents/ tracked)
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+**/build/
+**/*.g.dart
+**/*.freezed.dart
+.pub-cache/
+.pub/
+
+# Android / iOS / macOS / Windows / Linux generated build outputs
+**/android/.gradle/
+**/android/captures/
+**/android/gradlew
+**/android/gradlew.bat
+**/android/local.properties
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/ephemeral/
+**/macos/Pods/
+**/macos/Flutter/ephemeral/
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+
+# Rust / Cargo
+target/
+**/target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Native / FFI / Engine binaries (downloaded or compiled artifacts)
+*.dll
+*.so
+*.dylib
+*.exe
+*.wasm
+*.pdb
+!assets/**/*.wasm
+
+# Databases & Local State
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+
+# Logs & Coverage
+*.log
+coverage/
+lcov.info
+htmlcov/

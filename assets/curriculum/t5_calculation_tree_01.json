@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t5_calculation_tree_01",
+  "tier": 5,
+  "title": "Forcing Calculation Trees & Visualization",
+  "prerequisites": ["t5_calculation_scan_01"],
+  "concepts": ["tree_calculation", "candidate_moves", "forcing_lines"],
+  "estimated_minutes": 16,
+  "items": [
+    {
+      "id": "t5_calculation_tree_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "3rr1k1/q4ppp/8/8/8/8/3Q1PPP/3RR1K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Visualize the entire 5-ply forcing tree before touching a piece: begin with 1. Rxe8+ to force Black's d8-rook away from d8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "e8", "d8"],
+          "arrows": [
+            { "from": "e1", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1e8"
+        },
+        {
+          "explanation": "Black has only one legal defense: 1... Rxe8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d8", "e8"],
+          "arrows": [
+            { "from": "d8", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d8e8"
+        },
+        {
+          "explanation": "Step 2 of your tree: 2. Qxd8+ checks the back rank again.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d2", "d8", "g8"],
+          "arrows": [
+            { "from": "d2", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d2d8"
+        },
+        {
+          "explanation": "Black's e8-rook is forced back to d8 with 2... Rxd8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "d8"],
+          "arrows": [
+            { "from": "e8", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "e8d8"
+        },
+        {
+          "explanation": "Leaf node reached cleanly: 3. Rxd8# delivers back-rank checkmate!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d1", "d8", "g8"],
+          "arrows": [
+            { "from": "d1", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d1d8"
+        }
+      ]
+    },
+    {
+      "id": "t5_calculation_tree_01_ex_1",
+      "kind": "candidate_move_drill",
+      "fen": "5qk1/r4ppp/8/2Q5/Bn6/8/5PPP/4R1K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["c5f8", "g8f8", "e1e8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c5", "f8", "a4", "e1", "e8"],
+          "text": "Compare 1. Re8 against 1. Qxf8+. Verify which move actually delivers check and sets up a supported back-rank mate!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "e1e8": "1. Re8 is NOT check because Qf8 shields the king! Black calmly plays 1... Qxc5 and wins your queen. Calculate 1. Qxf8+ first!"
+      }
+    },
+    {
+      "id": "t5_calculation_tree_01_ex_2",
+      "kind": "tactical_exercise",
+      "fen": "5r1k/6pp/7N/q7/8/1Q6/8/6K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["b3g8", "f8g8", "h6f7"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["b3", "g8", "h6", "f7"],
+          "text": "1. Nf7+ runs into ...Rxf7. Can your queen decoy Black's f8-rook onto g8 where it smothers its own king?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "h6f7": "1. Nf7+ prematurely loses your knight to 1... Rxf7! Force the f8-rook onto g8 first with 1. Qg8+."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t5_calculation_tree_01_ex_1", "t5_calculation_tree_01_ex_2"]
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t2_checkmates_01",
+  "tier": 2,
+  "title": "Core Checkmates & Stalemate Avoidance",
+  "prerequisites": ["t2_check_and_defense_01"],
+  "concepts": ["back_rank_mate", "ladder_mate", "kq_checkmate", "stalemate_avoidance"],
+  "estimated_minutes": 14,
+  "items": [
+    {
+      "id": "t2_checkmates_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black's king on g8 is boxed in by its own f7, g7, and h7 pawns. Sliding Ra8# delivers a classic back-rank checkmate.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a8", "g8", "f7", "g7", "h7"],
+          "arrows": [
+            { "from": "a1", "to": "a8", "style": "instructional" },
+            { "from": "a8", "to": "g8", "style": "instructional" }
+          ],
+          "auto_play_uci": "a1a8"
+        }
+      ]
+    },
+    {
+      "id": "t2_checkmates_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "4k3/1R6/8/8/8/8/R7/4K3 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["a2a8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["b7", "a2", "a8"],
+          "text": "Rb7 already guards the entire 7th rank. Use your second rook on a2 to deliver the ladder checkmate on the 8th rank."
+        }
+      ],
+      "mistake_diagnoses": {
+        "b7b8": "Rb8+ abandons the 7th rank guard and lets the Black king escape to d7."
+      }
+    },
+    {
+      "id": "t2_checkmates_01_ex_2",
+      "kind": "forced_move_drill",
+      "fen": "k7/5Q2/1K6/8/8/8/8/8 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["f7b7"]],
+      "acceptable_alternatives": [["f7f8"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f7", "b7", "f8"],
+          "text": "Make sure you actually give check! Closing off a7/b7/b8 without checking causes a draw by stalemate."
+        }
+      ],
+      "mistake_diagnoses": {
+        "f7c7": "Qc7 is stalemate! Black's king on a8 is not in check yet has zero legal moves, turning a win into a draw."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t2_checkmates_01_ex_1", "t2_checkmates_01_ex_2"]
+  }
+}

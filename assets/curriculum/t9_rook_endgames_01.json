@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t9_rook_endgames_01",
+  "tier": 9,
+  "title": "Complex Rook Endgames: Lucena Bridge, Philidor & Cut-Offs",
+  "prerequisites": ["t6_opposition_endgames_01"],
+  "concepts": ["lucena_bridge", "philidor_defense", "rook_cutoff"],
+  "estimated_minutes": 20,
+  "items": [
+    {
+      "id": "t9_rook_endgames_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "8/k2P4/8/3K4/2R5/8/8/4r3 b - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black checks from behind with 1... Rd1+ to stop Kd5 from escorting the d7-pawn.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "d1", "d5"],
+          "arrows": [
+            { "from": "e1", "to": "d1", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1d1"
+        },
+        {
+          "explanation": "White builds the classic Lucena 4th-rank Bridge: 2. Rd4! shields the king (defended by Kd5) and ends the vertical checks.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c4", "d4", "d5", "d7"],
+          "arrows": [
+            { "from": "c4", "to": "d4", "style": "instructional" }
+          ],
+          "auto_play_uci": "c4d4"
+        },
+        {
+          "explanation": "Taking 2... Rxd4+ loses to Kxd4, so Black can only step passively with 2... Kb7.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a7", "b7"],
+          "arrows": [
+            { "from": "a7", "to": "b7", "style": "instructional" }
+          ],
+          "auto_play_uci": "a7b7"
+        },
+        {
+          "explanation": "White cleanly promotes 3. d8=Q! to convert the Lucena position.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d7", "d8"],
+          "arrows": [
+            { "from": "d7", "to": "d8", "style": "instructional" }
+          ],
+          "auto_play_uci": "d7d8q"
+        }
+      ]
+    },
+    {
+      "id": "t9_rook_endgames_01_ex_1",
+      "kind": "defensive_resource_trainer",
+      "fen": "4k3/R7/8/4PK2/8/8/2r5/8 b - - 0 1",
+      "goal": "draw_philidor",
+      "solution_lines": [["c2c6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c2", "c6", "f6", "e6"],
+          "text": "Apply the Philidor Defense: occupy the 6th rank (3rd rank from Black's side) so White's king can never step in front of its pawn!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "e8f8": "1... Kf8? yields the 6th rank and walks into 2. Kf6! with crushing mating threats. Hold the 6th rank via 1... Rc6!",
+        "c2c1": "Dropping to the 1st rank before White pushes e6 lets White's king step onto f6 (2. Kf6!) with mating threats. Guard the 6th rank first with 1... Rc6!"
+      }
+    },
+    {
+      "id": "t9_rook_endgames_01_ex_2",
+      "kind": "forced_move_drill",
+      "fen": "8/5k2/8/4P3/4K3/8/1R6/r7 w - - 0 1",
+      "goal": "win_endgame",
+      "solution_lines": [["b2b6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["b2", "b6", "f7", "e6"],
+          "text": "Black's king threatens ...Ke6 blockading your pawn. Cut off Black's king horizontally along the 6th rank before advancing!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "e5e6": "1. e6+? simply drops your passed pawn to 1... Kxe6! and draws immediately. Cut off the king first with 1. Rb6!",
+        "e4d5": "1. Kd5 lets Black step to 1... Ke7 or play 1... Rd1+ into a blockade. Use 1. Rb6! to seal off the entire 6th rank."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t9_rook_endgames_01_ex_1", "t9_rook_endgames_01_ex_2"]
+  }
+}

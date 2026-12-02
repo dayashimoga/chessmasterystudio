@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t9_defensive_resources_01",
+  "tier": 9,
+  "title": "Defensive-Resource Trainer: Stalemate, Perpetuals & Fortresses",
+  "prerequisites": ["t7_quiet_forced_drills_01", "t8_prophylaxis_01"],
+  "concepts": ["stalemate_resource", "perpetual_check", "fortress_defense"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t9_defensive_resources_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "8/8/8/8/5npp/6k1/5q1p/4R2K w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White is down a queen and minor piece with Kh1 trapped in the corner. Save the game via 1. Re3+!, offering a desperado stalemate sacrifice!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "e3", "g3", "h1"],
+          "arrows": [
+            { "from": "e1", "to": "e3", "style": "instructional" },
+            { "from": "e3", "to": "g3", "style": "instructional" }
+          ],
+          "auto_play_uci": "e1e3"
+        },
+        {
+          "explanation": "Black has only one legal move: 1... Qxe3. Because Kh1 is not in check and g1/g2/h2 are all covered, the game ends immediately in a stalemate draw!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e3", "h1", "g1", "g2"],
+          "arrows": [
+            { "from": "f2", "to": "e3", "style": "instructional" }
+          ],
+          "auto_play_uci": "f2e3"
+        }
+      ]
+    },
+    {
+      "id": "t9_defensive_resources_01_ex_1",
+      "kind": "defensive_resource_trainer",
+      "fen": "5r1k/6p1/5p2/q7/8/6Q1/5PPP/6K1 w - - 0 1",
+      "goal": "draw_perpetual",
+      "solution_lines": [["g3h3", "h8g8", "h3e6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["g3", "h3", "e6", "g8"],
+          "text": "You are down a full rook and Black threatens ...Qa1#. Use active queen checks on the h3-e6 axis to hold a perpetual check draw!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "h2h3": "1. h3? prevents ...Qa1# but leaves Black a full rook ahead in an easily winning endgame. Force perpetual check immediately with 1. Qh3+!"
+      }
+    },
+    {
+      "id": "t9_defensive_resources_01_ex_2",
+      "kind": "defensive_resource_trainer",
+      "fen": "8/8/3k4/1p1p4/1P4b1/3K4/5B2/8 w - - 0 1",
+      "goal": "draw_fortress",
+      "solution_lines": [["f2c5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f2", "c5", "d6", "d4"],
+          "text": "Black is up the d5-pawn with opposite-colored bishops. Activate your dark-squared bishop with tempo to lock down the d4 blockade!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d3c3": "Stepping passively to c3 allows 1... Ke5! (or 1... Bf5), seizing central space and fighting for e4/d4 before White locks the fortress. Play 1. Bc5+! immediately."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t9_defensive_resources_01_ex_1", "t9_defensive_resources_01_ex_2"]
+  }
+}

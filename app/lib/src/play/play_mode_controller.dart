@@ -1,0 +1,411 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../bridge/bridge_models.dart';
+import '../bridge/studio_bridge.dart';
+import '../engine/engine_controller.dart';
+import '../engine/engine_models.dart';
+import '../state/game_session_controller.dart';
+import 'chess_clock.dart';
+import 'play_models.dart';
+
+/// Orchestrates Playing Mode against calibrated Stockfish opponents, difficulty
+/// & Multi-PV style selection (`engine_uci`), clocks, pre-move queueing, and
+/// honest Engine Unavailable reporting (`ENGINE_INTEGRATION.md` §5.2).
+class PlayModeController extends ChangeNotifier {
+  PlayModeController({
+    required StudioBridge bridge,
+    required GameSessionController sessionController,
+    required EngineController engineController,
+    ChessClockController? clock,
+  })  : _bridge = bridge,
+        _session = sessionController,
+        _engine = engineController,
+        _clock = clock ?? ChessClockController(),
+        _ownsClock = clock == null {
+    _session.addListener(_onStateUpdated);
+    _engine.addListener(_onStateUpdated);
+    _clock.addListener(_onClockUpdated);
+  }
+
+  final StudioBridge _bridge;
+  final GameSessionController _session;
+  final EngineController _engine;
+  final ChessClockController _clock;
+  final bool _ownsClock;
+
+  OpponentDifficultyPresetDto _difficulty =
+      OpponentDifficultyPresetDto.intermediate;
+  OpponentPlayingStyleDto _style = OpponentPlayingStyleDto.balanced;
+  TimeControlPresetDto _timeControl = TimeControlPresetDto.blitz5p0;
+  ChessColorDto _humanColor = ChessColorDto.white;
+  bool _allowPreMove = true;
+
+  bool _isPlayingGame = false;
+  PlayGameOutcomeKind _outcome = PlayGameOutcomeKind.inProgress;
+  String? _resultLabel;
+  String? _lastEngineMoveReason;
+  String? _statusMessage;
+  QueuedPreMoveDto? _queuedPreMove;
+
+  int? _lastObservedEpoch;
+  int? _pendingEngineEpoch;
+  int? _committingEngineEpoch;
+  bool _engineThinking = false;
+  bool _disposed = false;
+
+  ChessClockController get clock => _clock;
+  OpponentDifficultyPresetDto get difficulty => _difficulty;
+  OpponentPlayingStyleDto get style => _style;
+  TimeControlPresetDto get timeControl => _timeControl;
+  ChessColorDto get humanColor => _humanColor;
+  ChessColorDto get engineColor => _humanColor == ChessColorDto.white
+      ? ChessColorDto.black
+      : ChessColorDto.white;
+  bool get allowPreMove => _allowPreMove;
+
+  bool get isPlayingGame => _isPlayingGame;
+  PlayGameOutcomeKind get outcome => _outcome;
+  bool get isGameActive =>
+      _isPlayingGame && _outcome == PlayGameOutcomeKind.inProgress;
+  String? get resultLabel => _resultLabel;
+  String? get lastEngineMoveReason => _lastEngineMoveReason;
+  String? get statusMessage => _statusMessage;
+  QueuedPreMoveDto? get queuedPreMove => _queuedPreMove;
+  bool get engineThinking => _engineThinking;
+  bool get isHumanTurn =>
+      isGameActive && _session.snapshot?.sideToMove == _humanColor;
+
+  void setDifficulty(OpponentDifficultyPresetDto value) {
+    if (_difficulty == value) return;
+    _difficulty = value;
+    notifyListeners();
+  }
+
+  void setStyle(OpponentPlayingStyleDto value) {
+    if (_style == value) return;
+    _style = value;
+    notifyListeners();
+  }
+
+  void setTimeControl(TimeControlPresetDto value) {
+    if (_timeControl == value) return;
+    _timeControl = value;
+    if (!isGameActive) {
+      _clock.configure(value);
+    }
+    notifyListeners();
+  }
+
+  void setHumanColor(ChessColorDto color) {
+    if (_humanColor == color) return;
+    _humanColor = color;
+    notifyListeners();
+  }
+
+  void setAllowPreMove(bool enabled) {
+    _allowPreMove = enabled;
+    if (!enabled) {
+      _queuedPreMove = null;
+    }
+    notifyListeners();
+  }
+
+  void queuePreMove(QueuedPreMoveDto move) {
+    if (!isGameActive || !_allowPreMove || isHumanTurn) return;
+    _queuedPreMove = move;
+    _statusMessage = 'Pre-move queued: ${move.from} -> ${move.to}';
+    notifyListeners();
+  }
+
+  void clearPreMove() {
+    if (_queuedPreMove == null) return;
+    _queuedPreMove = null;
+    _statusMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> startNewGame({String? fen}) async {
+    _isPlayingGame = true;
+    _outcome = PlayGameOutcomeKind.inProgress;
+    _resultLabel = null;
+    _lastEngineMoveReason = null;
+    _statusMessage = null;
+    _queuedPreMove = null;
+    _pendingEngineEpoch = null;
+    _committingEngineEpoch = null;
+    _engineThinking = false;
+
+    await _session.initialize(fen: fen);
+    if (_disposed) return;
+
+    _lastObservedEpoch = _session.snapshot?.epoch;
+    _clock.configure(_timeControl);
+    if (_timeControl.isTimed && _session.snapshot != null) {
+      _clock.startForTurn(_session.snapshot!.sideToMove);
+    }
+
+    final bool connected = await _engine.connect(
+      options: _difficulty.toUciOptions(multiPv: _style.requiredMultiPv),
+    );
+    if (_disposed) return;
+
+    if (!connected) {
+      _statusMessage = _engine.unavailableReason ??
+          'Engine Unavailable — install/configure Stockfish to play engine moves.';
+    }
+    notifyListeners();
+    _onStateUpdated();
+  }
+
+  void stopPlayingMode() {
+    _isPlayingGame = false;
+    _queuedPreMove = null;
+    _engineThinking = false;
+    _pendingEngineEpoch = null;
+    _committingEngineEpoch = null;
+    _clock.stop();
+    notifyListeners();
+  }
+
+  void resign() {
+    if (!isGameActive) return;
+    final String winner =
+        _humanColor == ChessColorDto.white ? 'Black' : 'White';
+    _finishGame(
+      PlayGameOutcomeKind.resigned,
+      'Resigned — $winner wins',
+    );
+  }
+
+  void claimDraw() {
+    if (!isGameActive) return;
+    final String? claimable = _session.snapshot?.claimableDraw;
+    if (claimable == null) return;
+    _finishGame(
+      PlayGameOutcomeKind.drawClaimedOrAutomatic,
+      'Draw claimed ($claimable)',
+    );
+  }
+
+  Future<void> takeback() async {
+    if (!isGameActive || _session.snapshot == null) return;
+    _queuedPreMove = null;
+    _engineThinking = false;
+    _pendingEngineEpoch = null;
+    _committingEngineEpoch = null;
+    if (_session.snapshot!.sideToMove == engineColor) {
+      await _session.undo();
+    } else {
+      await _session.undo();
+      if (_session.snapshot != null &&
+          _session.snapshot!.sideToMove != _humanColor) {
+        await _session.undo();
+      }
+    }
+    if (_disposed) return;
+    _lastObservedEpoch = _session.snapshot?.epoch;
+    if (_clock.isTimed && _session.snapshot != null) {
+      _clock.startForTurn(_session.snapshot!.sideToMove);
+    }
+    _statusMessage = 'Move taken back.';
+    notifyListeners();
+  }
+
+  void _finishGame(PlayGameOutcomeKind kind, String label) {
+    _outcome = kind;
+    _resultLabel = label;
+    _queuedPreMove = null;
+    _engineThinking = false;
+    _clock.stop();
+    notifyListeners();
+  }
+
+  void _onClockUpdated() {
+    if (_disposed || !isGameActive) return;
+    final ChessColorDto? flagged = _clock.flaggedColor;
+    if (flagged != null) {
+      final String winner =
+          flagged == ChessColorDto.white ? 'Black' : 'White';
+      _finishGame(
+        PlayGameOutcomeKind.flagged,
+        'Time Out — $winner wins on time',
+      );
+    }
+  }
+
+  void _onStateUpdated() {
+    if (_disposed || !isGameActive) return;
+    final BoardSnapshotDto? snap = _session.snapshot;
+    final int? sid = _session.sessionId;
+    if (snap == null || sid == null) return;
+
+    if (_checkTerminalStatus(snap)) {
+      return;
+    }
+
+    // Track human move commit -> increment clock and trigger opponent search.
+    if (_lastObservedEpoch != null && snap.epoch != _lastObservedEpoch) {
+      final ChessColorDto movedSide =
+          _session.lastTransition?.uci == 'undo'
+              ? snap.sideToMove
+              : (snap.sideToMove == ChessColorDto.white
+                    ? ChessColorDto.black
+                    : ChessColorDto.white);
+      if (_session.lastTransition?.uci != 'undo') {
+        _clock.onMoveCommitted(movedSide);
+      }
+      _lastObservedEpoch = snap.epoch;
+    }
+
+    if (snap.sideToMove != engineColor) {
+      _engineThinking = false;
+      return;
+    }
+
+    // Check if genuine completed engine evaluation already arrived for this epoch!
+    final EngineEvaluationDto? evalDto = _engine.latestEvaluation;
+    if (evalDto != null &&
+        evalDto.isComplete &&
+        evalDto.sessionId == sid &&
+        evalDto.stateEpoch == snap.epoch &&
+        _committingEngineEpoch != snap.epoch) {
+      _committingEngineEpoch = snap.epoch;
+      unawaited(_commitEngineEvaluation(snap, evalDto));
+      return;
+    }
+
+    // Otherwise schedule search once for this epoch if engine is connected.
+    if (_pendingEngineEpoch != snap.epoch) {
+      if (_engine.isAvailable) {
+        _pendingEngineEpoch = snap.epoch;
+        _engineThinking = true;
+        unawaited(
+          _engine.scheduleAnalysis(
+            sessionId: sid,
+            stateEpoch: snap.epoch,
+            fen: snap.fen,
+            multipv: _style.requiredMultiPv,
+            limit: DepthLimitDto(_difficulty.searchDepth),
+            analyseMode: false,
+            debounce: Duration.zero,
+          ),
+        );
+        notifyListeners();
+      } else {
+        _engineThinking = false;
+        _statusMessage ??= _engine.unavailableReason ??
+            'Engine Unavailable — cannot generate engine opponent reply.';
+      }
+    }
+  }
+
+  bool _checkTerminalStatus(BoardSnapshotDto snap) {
+    if (snap.gameStatus == GameStatusDto.checkmate) {
+      final ChessColorDto winnerColor = snap.winner ??
+          (snap.sideToMove == ChessColorDto.white
+              ? ChessColorDto.black
+              : ChessColorDto.white);
+      final String winner =
+          winnerColor == ChessColorDto.white ? 'White' : 'Black';
+      _finishGame(PlayGameOutcomeKind.checkmate, 'Checkmate — $winner wins');
+      return true;
+    }
+    if (snap.gameStatus == GameStatusDto.stalemate) {
+      _finishGame(PlayGameOutcomeKind.stalemate, 'Draw — Stalemate');
+      return true;
+    }
+    if (snap.gameStatus == GameStatusDto.draw) {
+      _finishGame(
+        PlayGameOutcomeKind.drawClaimedOrAutomatic,
+        'Draw (${snap.drawReason ?? "FIDE automatic"})',
+      );
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _commitEngineEvaluation(
+    BoardSnapshotDto engineTurnSnap,
+    EngineEvaluationDto evalDto,
+  ) async {
+    try {
+      final StyledEngineMoveDto? picked = await _bridge.selectStyleMove(
+        fen: engineTurnSnap.fen,
+        evaluation: evalDto,
+        style: _style,
+      );
+      if (_disposed ||
+          !isGameActive ||
+          _session.snapshot?.epoch != engineTurnSnap.epoch) {
+        return;
+      }
+
+      if (picked == null) {
+        _engineThinking = false;
+        _statusMessage = 'Engine returned no legal move for position.';
+        notifyListeners();
+        return;
+      }
+
+      _lastEngineMoveReason = picked.styleReason;
+      _engineThinking = false;
+      final CommittedTransitionDto engineTr = await _session.submitMove(
+        picked.from,
+        picked.to,
+        promotion: picked.promotion,
+      );
+      if (_disposed) return;
+
+      _lastObservedEpoch = engineTr.epoch;
+      _clock.onMoveCommitted(engineColor);
+
+      if (_checkTerminalStatus(engineTr.snapshot)) {
+        return;
+      }
+
+      final QueuedPreMoveDto? pendingPre = _queuedPreMove;
+      if (pendingPre != null &&
+          isGameActive &&
+          engineTr.snapshot.sideToMove == _humanColor) {
+        _queuedPreMove = null;
+        try {
+          final CommittedTransitionDto preTr = await _session.submitMove(
+            pendingPre.from,
+            pendingPre.to,
+            promotion: pendingPre.promotion,
+          );
+          if (_disposed) return;
+          _lastObservedEpoch = preTr.epoch;
+          _clock.onMoveCommitted(_humanColor);
+          _statusMessage = 'Pre-move ${preTr.san} executed.';
+          _checkTerminalStatus(preTr.snapshot);
+        } on BridgeException {
+          if (_disposed) return;
+          _statusMessage =
+              'Pre-move ${pendingPre.from}->${pendingPre.to} was illegal and cleared.';
+        }
+      }
+      notifyListeners();
+    } catch (e) {
+      if (_disposed) return;
+      _engineThinking = false;
+      _queuedPreMove = null;
+      _statusMessage = 'Opponent move failed: $e';
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _session.removeListener(_onStateUpdated);
+    _engine.removeListener(_onStateUpdated);
+    _clock.removeListener(_onClockUpdated);
+    if (_ownsClock) {
+      _clock.dispose();
+    }
+    super.dispose();
+  }
+}

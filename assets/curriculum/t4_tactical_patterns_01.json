@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t4_tactical_patterns_01",
+  "tier": 4,
+  "title": "Decoy Sacrifices & Tactical Pattern Integration",
+  "prerequisites": ["t4_forks_and_skewers_01", "t4_discovered_and_deflection_01"],
+  "concepts": ["decoy", "double_attack", "hanging_piece", "tactical_combination"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t4_tactical_patterns_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "6k1/2q3pp/8/2N5/8/8/8/5RK1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Playing Ne6 right away lets the queen escape. Instead, 1. Rf8+ decoys the Black king onto f8!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f1", "f8", "g8"],
+          "arrows": [
+            { "from": "f1", "to": "f8", "style": "instructional" }
+          ],
+          "auto_play_uci": "f1f8"
+        },
+        {
+          "explanation": "Black has no legal escape square and is forced to capture 1... Kxf8, stepping into the knight fork radius.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f8"],
+          "arrows": [
+            { "from": "g8", "to": "f8", "style": "instructional" }
+          ],
+          "auto_play_uci": "g8f8"
+        },
+        {
+          "explanation": "Now 2. Ne6+ forks the decoyed king on f8 and the queen on c7!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e6", "f8", "c7"],
+          "arrows": [
+            { "from": "c5", "to": "e6", "style": "instructional" },
+            { "from": "e6", "to": "f8", "style": "instructional" },
+            { "from": "e6", "to": "c7", "style": "instructional" }
+          ],
+          "auto_play_uci": "c5e6"
+        },
+        {
+          "explanation": "Black steps out of check with 2... Kf7.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f7"],
+          "arrows": [
+            { "from": "f8", "to": "f7", "style": "instructional" }
+          ],
+          "auto_play_uci": "f8f7"
+        },
+        {
+          "explanation": "White wins the queen cleanly with 3. Nxc7!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e6", "c7"],
+          "arrows": [
+            { "from": "e6", "to": "c7", "style": "instructional" }
+          ],
+          "auto_play_uci": "e6c7"
+        }
+      ]
+    },
+    {
+      "id": "t4_tactical_patterns_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "6k1/5pp1/1r5p/4b3/8/8/3Q1PPP/6K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d2d8", "g8h7", "d8b6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d2", "d8", "g8", "b6"],
+          "text": "Scan the undefended b6-rook and Black's king on the 8th rank. Which checking square hits both?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d2e2": "Moving the queen passively misses Qd8+, which checks the king on rank 8 and wins the hanging b6-rook on the next move."
+      }
+    },
+    {
+      "id": "t4_tactical_patterns_01_ex_2",
+      "kind": "tactical_exercise",
+      "fen": "3q1rk1/5ppp/8/8/8/3Q4/5PPP/3R2K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["d3d8", "f8d8", "d1d8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d3", "d1", "d8", "g8"],
+          "text": "Count your attackers on d8 and look at Black's back rank. Even trading queens leaves Black's back rank defenseless!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d3e4": "Repositioning the queen misses the forced combination 1. Qxd8 Rxd8 2. Rxd8# back-rank checkmate."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t4_tactical_patterns_01_ex_1", "t4_tactical_patterns_01_ex_2"]
+  }
+}

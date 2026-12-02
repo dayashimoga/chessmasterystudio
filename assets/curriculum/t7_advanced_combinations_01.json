@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t7_advanced_combinations_01",
+  "tier": 7,
+  "title": "Clearance Sacrifices & Novotny Interference",
+  "prerequisites": ["t5_calculation_tree_01", "t6_piece_coordination_01"],
+  "concepts": ["clearance_sacrifice", "interference", "tactical_combination"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t7_advanced_combinations_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r2rk1/5ppp/8/q4N2/8/3Q4/2B5/6K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White's own knight on f5 blocks the Qd3+Bc2 battery aimed at h7. Clear f5 with tempo using the double-threat check 1. Ne7+!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f5", "e7", "d3", "c2", "h7"],
+          "arrows": [
+            { "from": "f5", "to": "e7", "style": "instructional" },
+            { "from": "d3", "to": "h7", "style": "instructional" }
+          ],
+          "auto_play_uci": "f5e7"
+        },
+        {
+          "explanation": "Black has no legal defense except stepping into the corner: 1... Kh8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["g8", "h8"],
+          "arrows": [
+            { "from": "g8", "to": "h8", "style": "instructional" }
+          ],
+          "auto_play_uci": "g8h8"
+        },
+        {
+          "explanation": "With f5 vacated, 2. Qxh7# delivers checkmate along the cleared diagonal!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d3", "h7", "c2"],
+          "arrows": [
+            { "from": "d3", "to": "h7", "style": "instructional" }
+          ],
+          "auto_play_uci": "d3h7"
+        }
+      ]
+    },
+    {
+      "id": "t7_advanced_combinations_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "6k1/5ppp/8/1bNr4/1n5Q/8/5PPP/4R1K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["c5d7", "b5d7", "h4d8", "d7e8", "d8e8"]],
+      "acceptable_alternatives": [["c5d7", "d5d7", "e1e8"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c5", "d7", "b5", "d5"],
+          "text": "Novotny Interference: place a piece on d7 to intersect BOTH Black's d5-rook (guarding d8) and b5-bishop (guarding e8)!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "e1e8": "1. Re8+? drops a rook to 1... Bxe8! Intersect both Black defenders on d7 first with 1. Nd7!"
+      }
+    },
+    {
+      "id": "t7_advanced_combinations_01_ex_2",
+      "kind": "candidate_move_drill",
+      "fen": "2r2rk1/5ppp/8/q4N2/8/3Q4/2B5/6K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["f5e7", "g8h8", "d3h7"]],
+      "acceptable_alternatives": [["f5h6", "g8h8", "d3h7"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f5", "e7", "h6", "h7"],
+          "text": "Check how your own f5-knight blocks the c2-d3-h7 battery. Which clearing knight move arrives with check?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d3d8": "1. Qd8? loses the queen to 1... Qxd8 or 1... Rxd8 without addressing h7. Clear f5 with check via 1. Ne7+!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t7_advanced_combinations_01_ex_1", "t7_advanced_combinations_01_ex_2"]
+  }
+}

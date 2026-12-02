@@ -1,0 +1,10 @@
+[package]
+name = "chess_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Single authoritative FIDE chess rules, transaction state transitions, and FEN/PGN/SAN engine."
+
+[lints]
+workspace = true

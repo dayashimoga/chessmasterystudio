@@ -1,0 +1,88 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t4_forks_and_skewers_01",
+  "tier": 4,
+  "title": "Forks, Skewers & Double Attacks",
+  "prerequisites": ["t3_opening_principles_01"],
+  "concepts": ["knight_fork", "pawn_fork", "skewer"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t4_forks_and_skewers_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "6r1/8/8/3k4/8/8/8/1B5K w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Black's king on d5 and rook on g8 stand on the same a2-g8 diagonal. Moving Ba2+ delivers a skewer!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a2", "d5", "g8"],
+          "arrows": [
+            { "from": "b1", "to": "a2", "style": "instructional" },
+            { "from": "a2", "to": "g8", "style": "instructional" }
+          ],
+          "auto_play_uci": "b1a2"
+        },
+        {
+          "explanation": "Because the more valuable piece (the king) is in front, Black is forced to step out of check with 1... Kc5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d5", "c5", "g8"],
+          "arrows": [
+            { "from": "d5", "to": "c5", "style": "instructional" }
+          ],
+          "auto_play_uci": "d5c5"
+        },
+        {
+          "explanation": "With the king cleared off the diagonal, Bxg8 wins the exposed rook cleanly.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a2", "g8"],
+          "arrows": [
+            { "from": "a2", "to": "g8", "style": "instructional" }
+          ],
+          "auto_play_uci": "a2g8"
+        }
+      ]
+    },
+    {
+      "id": "t4_forks_and_skewers_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "6k1/3q1p1p/6p1/8/4N3/8/5PPP/6K1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["e4f6", "g8g7", "f6d7"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e4", "f6", "g8", "d7"],
+          "text": "Look for a knight jump that puts the Black king in check while attacking the queen at the same time."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e4c5": "Nc5 attacks the queen without check, allowing her to escape. Jumping to f6 forks both the king on g8 and queen on d7!"
+      }
+    },
+    {
+      "id": "t4_forks_and_skewers_01_ex_2",
+      "kind": "tactical_exercise",
+      "fen": "4k3/8/8/2r1n3/8/3P4/2P1P3/R6K w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d3d4", "c5c8", "d4e5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d3", "d4", "c5", "e5"],
+          "text": "Even a humble pawn can fork two stronger pieces! Advance the d-pawn to attack both targets on rank 5."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e2e4": "Pushing e4 attacks neither target and lets Black consolidate; advancing d4 creates an immediate pawn fork against c5 and e5."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t4_forks_and_skewers_01_ex_1", "t4_forks_and_skewers_01_ex_2"]
+  }
+}

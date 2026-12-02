@@ -1,0 +1,15 @@
+[package]
+name = "engine_uci"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Arm's-length Stockfish UCI state machine, epoch guard, and Multi-PV normalization."
+
+[dependencies]
+chess_core = { path = "../chess_core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

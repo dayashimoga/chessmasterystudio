@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t1_pawns_and_captures_01",
+  "tier": 1,
+  "title": "Pawn Advances & Diagonal Captures",
+  "prerequisites": ["t1_board_basics_01"],
+  "concepts": ["pawn_advance", "double_push", "diagonal_capture"],
+  "estimated_minutes": 8,
+  "items": [
+    {
+      "id": "t1_pawns_and_captures_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/8/8/3p4/4P3/8/3P4/4K3 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "An unmoved pawn on rank 2 may step one or two squares forward cleanly (1. d4). Notice pawns never capture straight ahead.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d2", "d3", "d4"],
+          "arrows": [
+            { "from": "d2", "to": "d4", "style": "instructional" }
+          ],
+          "auto_play_uci": "d2d4"
+        },
+        {
+          "explanation": "Black repositions the king with 1... Kd7 while both central pawns lock forward movement against each other.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "d7"],
+          "arrows": [
+            { "from": "e8", "to": "d7", "style": "instructional" }
+          ],
+          "auto_play_uci": "e8d7"
+        },
+        {
+          "explanation": "Pawns capture strictly one square forward-diagonally: White plays exd5 to win the d5 pawn.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e4", "d5"],
+          "arrows": [
+            { "from": "e4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e4d5"
+        }
+      ]
+    },
+    {
+      "id": "t1_pawns_and_captures_01_ex_1",
+      "kind": "interactive_exercise",
+      "fen": "4k3/8/8/3n4/4P3/8/8/4K3 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["e4d5"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e4", "d5"],
+          "text": "Pawns attack diagonally forward: your e4 pawn can capture the knight on d5."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e4e5": "Pushing forward e5 leaves the undefended Black knight on d5 alive."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 1,
+    "item_ids": ["t1_pawns_and_captures_01_ex_1"]
+  }
+}

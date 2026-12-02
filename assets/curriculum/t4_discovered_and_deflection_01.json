@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t4_discovered_and_deflection_01",
+  "tier": 4,
+  "title": "Discovered Checks, Deflection & Defender Removal",
+  "prerequisites": ["t4_pins_01", "t4_forks_and_skewers_01"],
+  "concepts": ["discovered_attack", "discovered_check", "deflection", "removal_of_defender"],
+  "estimated_minutes": 15,
+  "items": [
+    {
+      "id": "t4_discovered_and_deflection_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/8/8/3q4/8/8/4B3/4R1K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White's bishop on e2 masks Re1 along the e-file. Playing Bc4+ unleashes a discovered check from Re1 while attacking the d5-queen!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e1", "c4", "e8", "d5"],
+          "arrows": [
+            { "from": "e2", "to": "c4", "style": "instructional" },
+            { "from": "e1", "to": "e8", "style": "instructional" },
+            { "from": "c4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e2c4"
+        },
+        {
+          "explanation": "Black cannot capture the bishop with the queen because the king on e8 is in check, so Black must answer 1... Kf8.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e8", "f8"],
+          "arrows": [
+            { "from": "e8", "to": "f8", "style": "instructional" }
+          ],
+          "auto_play_uci": "e8f8"
+        },
+        {
+          "explanation": "Now Bxd5 collects the Black queen cleanly!",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c4", "d5"],
+          "arrows": [
+            { "from": "c4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "c4d5"
+        }
+      ]
+    },
+    {
+      "id": "t4_discovered_and_deflection_01_ex_1",
+      "kind": "tactical_exercise",
+      "fen": "6k1/1r1q1ppp/8/8/8/8/1R6/4Q1K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["b2b7", "d7b7", "e1e8"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d7", "e8", "b7"],
+          "text": "Black's queen on d7 is overloaded: it guards both the back-rank square e8 and the rook on b7."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e1e8": "Playing Qe8+ immediately drops the queen to Qxe8. Deflect the overloaded d7-queen off e8 first with Rxb7!"
+      }
+    },
+    {
+      "id": "t4_discovered_and_deflection_01_ex_2",
+      "kind": "tactical_exercise",
+      "fen": "5rk1/5ppp/5n2/6B1/8/3Q4/2B5/6K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["g5f6", "g7f6", "d3h7"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f6", "h7", "d3", "c2"],
+          "text": "Your Qd3+Bc2 battery targets h7, which is guarded solely by Nf6. Remove the key defender first!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d3h7": "Qxh7+ immediately runs into ...Nxh7. Eliminate the defender on f6 first with Bxf6!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t4_discovered_and_deflection_01_ex_1", "t4_discovered_and_deflection_01_ex_2"]
+  }
+}

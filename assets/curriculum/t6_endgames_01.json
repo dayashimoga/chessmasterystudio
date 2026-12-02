@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t6_endgames_01",
+  "tier": 6,
+  "title": "Passed Pawns & Promotion Conversion",
+  "prerequisites": ["t4_pins_01"],
+  "concepts": ["passed_pawn", "promotion"],
+  "estimated_minutes": 10,
+  "items": [
+    {
+      "id": "t6_endgames_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "4k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White's passed pawn on a7 stands one square from promotion. Advancing 1. a8=Q converts it directly into a queen with check.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["a7", "a8", "e8"],
+          "arrows": [
+            { "from": "a7", "to": "a8", "style": "instructional" },
+            { "from": "a8", "to": "e8", "style": "instructional" }
+          ],
+          "auto_play_uci": "a7a8q"
+        }
+      ]
+    },
+    {
+      "id": "t6_endgames_01_ex_1",
+      "kind": "forced_move_drill",
+      "fen": "4k3/P7/4K3/8/8/8/8/8 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["a7a8q"]],
+      "acceptable_alternatives": [["a7a8r"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["a7", "a8"],
+          "text": "Promote your passed pawn to deliver an immediate back-rank checkmate."
+        }
+      ],
+      "mistake_diagnoses": {
+        "e6d6": "Stepping away with the king misses the immediate checkmate with a8=Q#."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 1,
+    "item_ids": ["t6_endgames_01_ex_1"]
+  }
+}

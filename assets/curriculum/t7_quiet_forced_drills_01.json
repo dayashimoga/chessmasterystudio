@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t7_quiet_forced_drills_01",
+  "tier": 7,
+  "title": "Quiet-Move & Forced-Move Exclam Drills",
+  "prerequisites": ["t7_advanced_combinations_01", "t7_pawn_break_trainer_01"],
+  "concepts": ["quiet_move", "only_move_exclam", "underpromotion"],
+  "estimated_minutes": 18,
+  "items": [
+    {
+      "id": "t7_quiet_forced_drills_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "q4rk1/5p1p/6p1/8/8/5N2/1B1Q1PPP/6K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "Neither checking nor capturing works yet. Instead, White plays the quiet winning threat 1. Qh6!, aiming directly for 2. Qg7# supported by Bb2.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["d2", "h6", "g7", "b2"],
+          "arrows": [
+            { "from": "d2", "to": "h6", "style": "instructional" },
+            { "from": "h6", "to": "g7", "style": "instructional" },
+            { "from": "b2", "to": "g7", "style": "instructional" }
+          ],
+          "auto_play_uci": "d2h6"
+        },
+        {
+          "explanation": "Black blocks the b2-g7 diagonal with the only try 1... f6.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f7", "f6", "b2"],
+          "arrows": [
+            { "from": "f7", "to": "f6", "style": "instructional" }
+          ],
+          "auto_play_uci": "f7f6"
+        },
+        {
+          "explanation": "White follows up with a second quiet killer: 2. Ng5!, creating dual threats of Qxh7# and Qg7# (2... fxg5 allows 3. Qg7#).",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f3", "g5", "h7", "g7"],
+          "arrows": [
+            { "from": "f3", "to": "g5", "style": "instructional" },
+            { "from": "h6", "to": "h7", "style": "instructional" }
+          ],
+          "auto_play_uci": "f3g5"
+        }
+      ]
+    },
+    {
+      "id": "t7_quiet_forced_drills_01_ex_1",
+      "kind": "quiet_move_drill",
+      "fen": "q4bk1/5p1p/6p1/8/8/5Q2/1B3PPP/6K1 w - - 0 1",
+      "goal": "checkmate",
+      "solution_lines": [["f3f6", "f8g7", "f6g7"]],
+      "acceptable_alternatives": [["f3f6", "h7h5", "f6h8"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["f3", "f6", "g7", "h8", "b2"],
+          "text": "Play a quiet non-check queen move onto f6, setting up unstoppable mate on g7 and h8 supported by Bb2!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "f3f7": "1. Qxf7? drops your queen directly to 1... Kxf7! Play the quiet killer 1. Qf6! instead.",
+        "f3c6": "1. Qc6? walks into 1... Qxc6! Play the quiet killer 1. Qf6! instead."
+      }
+    },
+    {
+      "id": "t7_quiet_forced_drills_01_ex_2",
+      "kind": "forced_move_drill",
+      "fen": "8/k1P5/8/1K6/8/8/8/8 w - - 0 1",
+      "goal": "win_endgame",
+      "solution_lines": [["c7c8r"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["c7", "c8", "a7", "b7"],
+          "text": "Careful! Promoting to a Queen controls b7 diagonally and causes immediate stalemate. Which promotion wins?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "c7c8q": "1. c8=Q traps Black's king on a7 without check (guarding a8, b8, and b7) — instant stalemate draw! Underpromote to 1. c8=R! instead.",
+        "c7c8n": "1. c8=N leaves only K+N vs K — immediate insufficient-material draw!",
+        "c7c8b": "1. c8=B leaves only K+B vs K — immediate insufficient-material draw!"
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t7_quiet_forced_drills_01_ex_1", "t7_quiet_forced_drills_01_ex_2"]
+  }
+}

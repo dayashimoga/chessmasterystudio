@@ -1,0 +1,89 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t7_pawn_break_trainer_01",
+  "tier": 7,
+  "title": "Advanced Pawn-Break Trainer: Chain & Fork Breaks",
+  "prerequisites": ["t6_pawn_structures_01"],
+  "concepts": ["minority_attack", "central_break", "wing_undermining"],
+  "estimated_minutes": 16,
+  "items": [
+    {
+      "id": "t7_pawn_break_trainer_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "2r2rk1/pp3ppp/2p1pn2/3p4/PP1P4/2NBPN2/5PPP/R1R3K1 w - - 0 1",
+      "steps": [
+        {
+          "explanation": "White launches the textbook queenside minority attack break with 1. b5!, undermining c6 to create permanent dark-square weaknesses.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["b4", "b5", "c6"],
+          "arrows": [
+            { "from": "b4", "to": "b5", "style": "instructional" },
+            { "from": "b5", "to": "c6", "style": "instructional" }
+          ],
+          "auto_play_uci": "b4b5"
+        },
+        {
+          "explanation": "When Black captures 1... cxb5, Black trades a central/c-file defender and exposes a7 and c-file targets.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c6", "b5"],
+          "arrows": [
+            { "from": "c6", "to": "b5", "style": "instructional" }
+          ],
+          "auto_play_uci": "c6b5"
+        },
+        {
+          "explanation": "White recaptures with 2. Nxb5, opening the c-file for Rc1 and hitting a7 immediately.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["c3", "b5", "a7", "c1"],
+          "arrows": [
+            { "from": "c3", "to": "b5", "style": "instructional" },
+            { "from": "b5", "to": "a7", "style": "instructional" }
+          ],
+          "auto_play_uci": "c3b5"
+        }
+      ]
+    },
+    {
+      "id": "t7_pawn_break_trainer_01_ex_1",
+      "kind": "pawn_break_trainer",
+      "fen": "r2q1rk1/pp2bppp/2npbn2/8/3PP3/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d4d5", "e6g4", "d5c6"]],
+      "acceptable_alternatives": [],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d4", "d5", "c6", "e6"],
+          "text": "Compare 1. d5 with 1. e5. Which central pawn break immediately forks two minor pieces?"
+        }
+      ],
+      "mistake_diagnoses": {
+        "e4e5": "1. e5 allows 1... dxe5 2. dxe5 Qxd1 3. Rxd1 Ng4, where Black trades cleanly and equalizes. Strike with 1. d5! instead."
+      }
+    },
+    {
+      "id": "t7_pawn_break_trainer_01_ex_2",
+      "kind": "pawn_break_trainer",
+      "fen": "r1bq1rk1/pp3ppp/2pb1n2/8/3PP3/2N5/PP2BPPP/R1BQ1RK1 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["e4e5", "d6e7", "e5f6"]],
+      "acceptable_alternatives": [["e4e5", "d6e5", "d4e5"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["e4", "e5", "d6", "f6"],
+          "text": "Advance the central pawn that simultaneously attacks Black's d6-bishop and f6-knight!"
+        }
+      ],
+      "mistake_diagnoses": {
+        "d4d5": "1. d5? runs into 1... cxd5 and loses a central pawn for free because c6 guards d5. Push 1. e5! to fork Bd6 and Nf6."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t7_pawn_break_trainer_01_ex_1", "t7_pawn_break_trainer_01_ex_2"]
+  }
+}

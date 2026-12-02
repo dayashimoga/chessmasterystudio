@@ -1,0 +1,15 @@
+[package]
+name = "study_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Spaced repetition scheduling, Mistake DNA aggregation, and curriculum validation."
+
+[dependencies]
+chess_core = { path = "../chess_core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0.0",
+  "content_version": "2026.12.01",
+  "module_id": "t1_movement_01",
+  "tier": 1,
+  "title": "Center Control & Piece Development",
+  "prerequisites": [],
+  "concepts": ["center_control", "piece_development", "knight_forks"],
+  "estimated_minutes": 8,
+  "items": [
+    {
+      "id": "t1_movement_01_demo_1",
+      "kind": "guided_demo",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "steps": [
+        {
+          "explanation": "White opens by claiming the central e4, d5, and f5 squares with 1. e4.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e4", "d5", "f5"],
+          "arrows": [
+            { "from": "e2", "to": "e4", "style": "instructional" },
+            { "from": "e4", "to": "d5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e2e4"
+        },
+        {
+          "explanation": "Black answers symmetrically in the center with 1... e5.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["e5", "d4", "f4"],
+          "arrows": [
+            { "from": "e7", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "e7e5"
+        },
+        {
+          "explanation": "White develops the kingside knight with 2. Nf3, attacking e5 while preparing castling.",
+          "annotation_source": "instructional_illustration",
+          "highlights": ["f3", "e5", "d4"],
+          "arrows": [
+            { "from": "g1", "to": "f3", "style": "instructional" },
+            { "from": "f3", "to": "e5", "style": "instructional" }
+          ],
+          "auto_play_uci": "g1f3"
+        }
+      ]
+    },
+    {
+      "id": "t1_movement_01_ex_1",
+      "kind": "interactive_exercise",
+      "fen": "r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1",
+      "goal": "win_material",
+      "solution_lines": [["d5c7", "e8d8", "c7a8"]],
+      "acceptable_alternatives": [["d5c7", "e8e7", "c7a8"]],
+      "hints": [
+        {
+          "level": 1,
+          "highlights": ["d5"],
+          "text": "Your knight on d5 can give check and attack an undefended rook at the same time."
+        }
+      ],
+      "mistake_diagnoses": {
+        "d5b6": "Nb6 misses the double attack against the Black king on e8."
+      }
+    }
+  ],
+  "checkpoint": {
+    "min_accuracy_pct": 80,
+    "max_hints_allowed": 2,
+    "item_ids": ["t1_movement_01_ex_1"]
+  }
+}
