@@ -89,9 +89,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: Build studio_ffi shared library for Dart FFI tests
-        run: cargo build --release -p studio_ffi
+      - name: Build studio_ffi native shared library & WASM asset
+        run: |
+          cargo build --release -p studio_ffi
+          cargo build -p studio_ffi --target wasm32-unknown-unknown --release
+          mkdir -p app/assets/wasm
+          cp target/wasm32-unknown-unknown/release/studio_ffi.wasm app/assets/wasm/studio_ffi.wasm
+      - name: Upload compiled WASM asset for platform builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm/studio_ffi.wasm
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -105,7 +116,7 @@ jobs:
         run: flutter analyze
       - name: Run Flutter tests with coverage
         working-directory: app
-        run: flutter test --coverage --reporter expanded
+        run: flutter test -j 1 --coverage --reporter expanded
       - name: Upload Flutter test coverage
         if: always()
         uses: actions/upload-artifact@v4
@@ -181,6 +192,11 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - uses: android-actions/setup-android@v3
       - name: Install Android NDK & cargo-ndk
         run: |
@@ -229,6 +245,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - name: Build Rust release libraries
         run: cargo build --workspace --release
       - uses: subosito/flutter-action@v2
@@ -266,6 +287,11 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - name: Build Rust libraries
         run: cargo build --workspace --release
       - uses: subosito/flutter-action@v2
@@ -301,6 +327,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - name: Build Rust libraries
         run: cargo build --workspace --release
       - uses: subosito/flutter-action@v2
@@ -338,6 +369,11 @@ jobs:
         with:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
+        with:
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - name: Build Rust iOS static library (no Stockfish subprocess per ADR-0002)
         run: cargo build -p studio_ffi --target aarch64-apple-ios --release
       - uses: subosito/flutter-action@v2
