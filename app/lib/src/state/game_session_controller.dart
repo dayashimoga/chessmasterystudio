@@ -57,6 +57,13 @@ class GameSessionController extends ChangeNotifier {
   VariationTreeDto? _variationTree;
   BridgeException? _lastError;
   bool _busy = false;
+  bool _disposed = false;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   int? get sessionId => _sessionId;
   StudioBridge get bridge => _bridge;
@@ -86,7 +93,7 @@ class GameSessionController extends ChangeNotifier {
     _variationTree = null;
     _lastError = null;
     await _refreshTreeQuietly();
-    notifyListeners();
+    _safeNotify();
   }
 
   /// Parses PGN text via Rust `chess_core::parse_pgn` into an active session.
@@ -103,7 +110,7 @@ class GameSessionController extends ChangeNotifier {
     _variationTree = null;
     _lastError = null;
     await _refreshTreeQuietly();
-    notifyListeners();
+    _safeNotify();
     return created;
   }
 
@@ -169,7 +176,7 @@ class GameSessionController extends ChangeNotifier {
       rethrow;
     } finally {
       _busy = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -192,7 +199,7 @@ class GameSessionController extends ChangeNotifier {
       rethrow;
     } finally {
       _busy = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -222,7 +229,7 @@ class GameSessionController extends ChangeNotifier {
       rethrow;
     } finally {
       _busy = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -249,7 +256,7 @@ class GameSessionController extends ChangeNotifier {
       rethrow;
     } finally {
       _busy = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -258,7 +265,7 @@ class GameSessionController extends ChangeNotifier {
     final sid = _requireSessionId();
     final res = await _bridge.getVariationTree(sid);
     _applyTreeResult(res);
-    notifyListeners();
+    _safeNotify();
     return res;
   }
 
@@ -326,7 +333,7 @@ class GameSessionController extends ChangeNotifier {
       rethrow;
     } finally {
       _busy = false;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -362,7 +369,7 @@ class GameSessionController extends ChangeNotifier {
       transitions: transitions,
     );
     _lastError = null;
-    notifyListeners();
+    _safeNotify();
     return _preview;
   }
 
@@ -393,7 +400,7 @@ class GameSessionController extends ChangeNotifier {
   void exitPreview() {
     if (!_preview.isActive) return;
     _preview = const PreviewLayerState();
-    notifyListeners();
+    _safeNotify();
   }
 
   int _requireSessionId() {
@@ -419,6 +426,7 @@ class GameSessionController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     final sid = _sessionId;
     _sessionId = null;
     if (sid != null) {

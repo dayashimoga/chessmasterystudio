@@ -447,5 +447,10 @@
         readResult(wasmExports.studio_wasm_verify_and_merge_sync_bundle(ptr, len))
       );
     },
+    buildVideoRenderPlan(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_build_video_render_plan(ptr, len))
+      );
+    },
   };
 })();

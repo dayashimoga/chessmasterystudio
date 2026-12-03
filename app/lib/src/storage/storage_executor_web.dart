@@ -7,6 +7,7 @@ import 'package:drift/web.dart';
 QueryExecutor createPlatformExecutor({
   String? customPath,
   bool inMemory = false,
+  bool inBackground = true,
 }) {
   if (inMemory) {
     // ignore: deprecated_member_use

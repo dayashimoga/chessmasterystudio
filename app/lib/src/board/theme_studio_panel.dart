@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'app_theme_controller.dart';
 import 'board_theme.dart';
 
 /// Stage 11.2 Accessibility Audit (WCAG Contrast / Keyboard / Screen-Reader)
@@ -10,12 +11,16 @@ class ThemeStudioPanel extends StatefulWidget {
     required this.activeTheme,
     required this.onApplyCustomTheme,
     required this.onResetPreset,
+    this.appThemeMode,
+    this.onAppThemeModeChanged,
     this.onClose,
   });
 
   final StudioBoardTheme activeTheme;
   final ValueChanged<StudioBoardTheme> onApplyCustomTheme;
   final VoidCallback onResetPreset;
+  final AppThemeMode? appThemeMode;
+  final ValueChanged<AppThemeMode>? onAppThemeModeChanged;
   final VoidCallback? onClose;
 
   @override
@@ -143,6 +148,31 @@ class _ThemeStudioPanelState extends State<ThemeStudioPanel> {
           ),
         ),
         const SizedBox(height: 10),
+        if (widget.appThemeMode != null &&
+            widget.onAppThemeModeChanged != null) ...<Widget>[
+          Text(
+            'App Appearance Mode',
+            style: TextStyle(
+              color: theme.panelText,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: AppThemeMode.values.map((AppThemeMode mode) {
+              return ChoiceChip(
+                key: ValueKey<String>('studio_app_theme_mode_${mode.name}'),
+                label: Text(mode.label),
+                selected: widget.appThemeMode == mode,
+                onSelected: (_) => widget.onAppThemeModeChanged!(mode),
+              );
+            }).toList(growable: false),
+          ),
+          const SizedBox(height: 10),
+        ],
         Text(
           'Light Square Palette',
           style: TextStyle(

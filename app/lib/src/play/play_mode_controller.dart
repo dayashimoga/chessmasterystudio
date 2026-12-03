@@ -55,6 +55,12 @@ class PlayModeController extends ChangeNotifier {
   bool _engineThinking = false;
   bool _disposed = false;
 
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
   ChessClockController get clock => _clock;
   OpponentDifficultyPresetDto get difficulty => _difficulty;
   OpponentPlayingStyleDto get style => _style;
@@ -74,6 +80,8 @@ class PlayModeController extends ChangeNotifier {
   String? get statusMessage => _statusMessage;
   QueuedPreMoveDto? get queuedPreMove => _queuedPreMove;
   bool get engineThinking => _engineThinking;
+  bool get isClockPausedForUnavailableEngine =>
+      isGameActive && _timeControl.isTimed && !_engine.isAvailable;
   bool get isHumanTurn =>
       isGameActive && _session.snapshot?.sideToMove == _humanColor;
 
@@ -142,18 +150,22 @@ class PlayModeController extends ChangeNotifier {
 
     _lastObservedEpoch = _session.snapshot?.epoch;
     _clock.configure(_timeControl);
-    if (_timeControl.isTimed && _session.snapshot != null) {
-      _clock.startForTurn(_session.snapshot!.sideToMove);
-    }
 
     final bool connected = await _engine.connect(
       options: _difficulty.toUciOptions(multiPv: _style.requiredMultiPv),
     );
     if (_disposed) return;
 
-    if (!connected) {
-      _statusMessage = _engine.unavailableReason ??
+    if (connected) {
+      if (_timeControl.isTimed && _session.snapshot != null) {
+        _clock.startForTurn(_session.snapshot!.sideToMove);
+      }
+    } else {
+      final String baseReason = _engine.unavailableReason ??
           'Engine Unavailable — install/configure Stockfish to play engine moves.';
+      _statusMessage = _timeControl.isTimed
+          ? '$baseReason Clock paused until Stockfish connects.'
+          : baseReason;
     }
     notifyListeners();
     _onStateUpdated();
@@ -195,22 +207,30 @@ class PlayModeController extends ChangeNotifier {
     _engineThinking = false;
     _pendingEngineEpoch = null;
     _committingEngineEpoch = null;
-    if (_session.snapshot!.sideToMove == engineColor) {
-      await _session.undo();
-    } else {
-      await _session.undo();
-      if (_session.snapshot != null &&
-          _session.snapshot!.sideToMove != _humanColor) {
+    try {
+      if (_session.snapshot!.sideToMove == engineColor) {
         await _session.undo();
+      } else {
+        await _session.undo();
+        if (_session.snapshot != null &&
+            _session.snapshot!.sideToMove != _humanColor) {
+          await _session.undo();
+        }
       }
+      if (_disposed) return;
+      _lastObservedEpoch = _session.snapshot?.epoch;
+      if (_clock.isTimed && _engine.isAvailable && _session.snapshot != null) {
+        _clock.startForTurn(_session.snapshot!.sideToMove);
+      } else if (_clock.isRunning) {
+        _clock.pause();
+      }
+      _statusMessage = 'Move taken back.';
+    } on BridgeException catch (e) {
+      if (_disposed) return;
+      _statusMessage =
+          e.code == 'CannotUndoAtRoot' ? 'Nothing to take back.' : e.message;
     }
-    if (_disposed) return;
-    _lastObservedEpoch = _session.snapshot?.epoch;
-    if (_clock.isTimed && _session.snapshot != null) {
-      _clock.startForTurn(_session.snapshot!.sideToMove);
-    }
-    _statusMessage = 'Move taken back.';
-    notifyListeners();
+    _safeNotify();
   }
 
   void _finishGame(PlayGameOutcomeKind kind, String label) {
@@ -245,15 +265,57 @@ class PlayModeController extends ChangeNotifier {
       return;
     }
 
-    // Track human move commit -> increment clock and trigger opponent search.
+    // Freeze clocks immediately whenever no engine is available (never drain Black/Human clocks offline).
+    if (!_engine.isAvailable) {
+      bool changed = false;
+      if (_clock.isRunning) {
+        _clock.pause();
+        changed = true;
+      }
+      if (_lastObservedEpoch != null && snap.epoch != _lastObservedEpoch) {
+        _lastObservedEpoch = snap.epoch;
+        changed = true;
+      }
+      if (_engineThinking) {
+        _engineThinking = false;
+        changed = true;
+      }
+      final String baseReason = _engine.unavailableReason ??
+          'Engine Unavailable — cannot generate engine opponent reply.';
+      final String nextMsg = _timeControl.isTimed
+          ? '$baseReason Clock paused until Stockfish connects.'
+          : baseReason;
+      if (_statusMessage == null) {
+        _statusMessage = nextMsg;
+        changed = true;
+      }
+      if (changed) {
+        notifyListeners();
+      }
+      return;
+    }
+
+    // Resume clock if engine just connected while timed game was paused waiting for engine.
+    if (_timeControl.isTimed &&
+        !_clock.isRunning &&
+        _clock.flaggedColor == null &&
+        _lastObservedEpoch == snap.epoch) {
+      _clock.startForTurn(snap.sideToMove);
+      if (_statusMessage != null &&
+          _statusMessage!.contains('Clock paused until Stockfish connects')) {
+        _statusMessage = 'Stockfish connected — clock resumed.';
+      }
+    }
+
+    // Track move commit -> increment clock exactly once and trigger opponent search.
+    // Non-move position jumps (`lastTransition == null` or `'undo'`) never add increment.
     if (_lastObservedEpoch != null && snap.epoch != _lastObservedEpoch) {
-      final ChessColorDto movedSide =
-          _session.lastTransition?.uci == 'undo'
-              ? snap.sideToMove
-              : (snap.sideToMove == ChessColorDto.white
-                    ? ChessColorDto.black
-                    : ChessColorDto.white);
-      if (_session.lastTransition?.uci != 'undo') {
+      final CommittedTransitionDto? tr = _session.lastTransition;
+      if (tr != null && tr.epoch == snap.epoch && tr.uci != 'undo') {
+        final ChessColorDto movedSide =
+            snap.sideToMove == ChessColorDto.white
+                ? ChessColorDto.black
+                : ChessColorDto.white;
         _clock.onMoveCommitted(movedSide);
       }
       _lastObservedEpoch = snap.epoch;
@@ -351,6 +413,9 @@ class PlayModeController extends ChangeNotifier {
 
       _lastEngineMoveReason = picked.styleReason;
       _engineThinking = false;
+      if (_session.preview.isActive) {
+        _session.exitPreview();
+      }
       final CommittedTransitionDto engineTr = await _session.submitMove(
         picked.from,
         picked.to,
@@ -358,8 +423,10 @@ class PlayModeController extends ChangeNotifier {
       );
       if (_disposed) return;
 
-      _lastObservedEpoch = engineTr.epoch;
-      _clock.onMoveCommitted(engineColor);
+      if (_lastObservedEpoch != engineTr.epoch) {
+        _lastObservedEpoch = engineTr.epoch;
+        _clock.onMoveCommitted(engineColor);
+      }
 
       if (_checkTerminalStatus(engineTr.snapshot)) {
         return;
@@ -371,14 +438,19 @@ class PlayModeController extends ChangeNotifier {
           engineTr.snapshot.sideToMove == _humanColor) {
         _queuedPreMove = null;
         try {
+          if (_session.preview.isActive) {
+            _session.exitPreview();
+          }
           final CommittedTransitionDto preTr = await _session.submitMove(
             pendingPre.from,
             pendingPre.to,
             promotion: pendingPre.promotion,
           );
           if (_disposed) return;
-          _lastObservedEpoch = preTr.epoch;
-          _clock.onMoveCommitted(_humanColor);
+          if (_lastObservedEpoch != preTr.epoch) {
+            _lastObservedEpoch = preTr.epoch;
+            _clock.onMoveCommitted(_humanColor);
+          }
           _statusMessage = 'Pre-move ${preTr.san} executed.';
           _checkTerminalStatus(preTr.snapshot);
         } on BridgeException {
@@ -387,13 +459,13 @@ class PlayModeController extends ChangeNotifier {
               'Pre-move ${pendingPre.from}->${pendingPre.to} was illegal and cleared.';
         }
       }
-      notifyListeners();
+      _safeNotify();
     } catch (e) {
       if (_disposed) return;
       _engineThinking = false;
       _queuedPreMove = null;
       _statusMessage = 'Opponent move failed: $e';
-      notifyListeners();
+      _safeNotify();
     }
   }
 

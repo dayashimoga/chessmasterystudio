@@ -40,7 +40,7 @@ String _resolveNativeLibraryPath() {
 class _StubPlayEngineService implements EngineService {
   _StubPlayEngineService({this.failConnect = false});
 
-  final bool failConnect;
+  bool failConnect;
   EngineOptionsDto? lastConnectOptions;
   (int sessionId, int epoch, String fen)? lastSearch;
   bool? lastSearchAnalyseMode;
@@ -213,11 +213,21 @@ void main() {
         await tester.runAsync(() => session.initialize());
         addTearDown(session.dispose);
 
+        final _StubPlayEngineService stub = _StubPlayEngineService(
+          failConnect: true,
+        );
         final EngineController engine = EngineController(
-          service: _StubPlayEngineService(failConnect: true),
+          service: stub,
           studioBridge: bridge,
         );
         addTearDown(engine.dispose);
+
+        final PlayModeController offlinePlayCtrl = PlayModeController(
+          bridge: bridge,
+          sessionController: session,
+          engineController: engine,
+        );
+        addTearDown(offlinePlayCtrl.dispose);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -226,6 +236,7 @@ void main() {
                 bridge: bridge,
                 controller: session,
                 engineController: engine,
+                playController: offlinePlayCtrl,
                 initialTheme: BoardThemePreset.classic,
               ),
             ),
@@ -243,6 +254,7 @@ void main() {
         await tester.pump();
         await tester.runAsync(() async {
           await tester.tap(startBtn);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
         });
         await tester.pumpAndSettle();
 
@@ -251,6 +263,26 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('Stockfish executable missing'), findsWidgets);
+        expect(find.textContaining('Clock paused'), findsWidgets);
+        expect(offlinePlayCtrl.clock.isRunning, isFalse);
+        expect(offlinePlayCtrl.clock.isPaused, isTrue);
+
+        // Playing 1. e4 while engine unavailable must NOT drain Black's clock!
+        final int initialBlackMs = offlinePlayCtrl.clock.blackRemainingMs;
+        await tester.runAsync(() => session.submitMove('e2', 'e4'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(offlinePlayCtrl.clock.isRunning, isFalse);
+        expect(offlinePlayCtrl.clock.blackRemainingMs, equals(initialBlackMs));
+
+        // Connecting Stockfish later automatically resumes Black's clock and requests the AI move!
+        stub.failConnect = false;
+        await tester.runAsync(() async {
+          expect(await engine.connect(), isTrue);
+        });
+        await tester.pumpAndSettle();
+        expect(offlinePlayCtrl.clock.isRunning, isTrue);
+        expect(offlinePlayCtrl.clock.activeTurn, equals(ChessColorDto.black));
+        expect(stub.lastSearch?.$2, equals(session.snapshot!.epoch));
       },
     );
 
@@ -308,6 +340,7 @@ void main() {
         await tester.pump();
         await tester.runAsync(() async {
           await tester.tap(startBtn);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
         });
         await tester.pumpAndSettle();
 
@@ -319,9 +352,19 @@ void main() {
           findsOneWidget,
         );
 
-        // 1. Human plays 1. e4 via Rust submitMove
+        // 0. Takeback at starting root ply 0 degrades cleanly without throwing
+        await tester.runAsync(() => playController.takeback());
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Nothing to take back'), findsOneWidget);
+
+        // 1. Human plays 1. e4 via Rust submitMove -> exact single +2000ms increment (never +4000ms!)
+        final int whiteBeforeE4 = playController.clock.whiteRemainingMs;
         await tester.runAsync(() => session.submitMove('e2', 'e4'));
         await tester.pumpAndSettle();
+        expect(
+          playController.clock.whiteRemainingMs,
+          inInclusiveRange(whiteBeforeE4 + 1500, whiteBeforeE4 + 2000),
+        );
 
         expect(engineService.lastSearch?.$2, session.snapshot!.epoch);
         expect(engineService.lastSearchAnalyseMode, isFalse);
@@ -352,7 +395,9 @@ void main() {
         );
         expect(find.textContaining('Pre-Move Queued: g1 -> f3'), findsOneWidget);
 
-        // 3. Deliver genuine engine evaluation for Black (c7c5) -> engine commits & queued pre-move Nf3 auto-executes!
+        // 3. Deliver genuine engine evaluation for Black (c7c5) -> engine commits (+2s increment once!) & queued pre-move Nf3 auto-executes (+2s increment once!)
+        final int whiteBeforePreMove = playController.clock.whiteRemainingMs;
+        final int blackBeforeEngine = playController.clock.blackRemainingMs;
         engineService.queuedEval = EngineEvaluationDto(
           sessionId: session.sessionId!,
           stateEpoch: session.snapshot!.epoch,
@@ -385,8 +430,52 @@ void main() {
         expect(session.lastTransition?.san, 'Nf3');
         expect(session.snapshot?.sideToMove, ChessColorDto.black);
         expect(find.textContaining('Pre-move Nf3 executed'), findsOneWidget);
+        expect(
+          playController.clock.blackRemainingMs,
+          inInclusiveRange(blackBeforeEngine + 1500, blackBeforeEngine + 2000),
+        );
+        expect(
+          playController.clock.whiteRemainingMs,
+          inInclusiveRange(whiteBeforePreMove + 1500, whiteBeforePreMove + 2000),
+        );
 
-        // 4. Test Resign terminates active match & stops clocks cleanly
+        // 4. Test Takeback undoes cleanly & restores turn to human without extra increment
+        final Finder takebackBtn = find.byKey(
+          const ValueKey<String>('play_takeback_button'),
+        );
+        await tester.ensureVisible(takebackBtn);
+        await tester.pump();
+        await tester.runAsync(() async {
+          await tester.tap(takebackBtn);
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        });
+        await tester.pumpAndSettle();
+        expect(session.snapshot?.sideToMove, ChessColorDto.white);
+        expect(find.textContaining('Move taken back'), findsOneWidget);
+
+        // 5. Test 1-click Post-Game Review from active Play stops clocks & opens review cleanly
+        final Finder reviewBtn = find.byKey(
+          const ValueKey<String>('play_open_review_button'),
+        );
+        await tester.ensureVisible(reviewBtn);
+        await tester.pump();
+        await tester.tap(reviewBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('post_game_review_panel')),
+          findsOneWidget,
+        );
+        expect(playController.isPlayingGame, isFalse);
+        expect(playController.clock.isRunning, isFalse);
+
+        // Return to Play tab -> start fresh match -> test Clock Flag + Resign termination
+        await tester.tap(find.byKey(const ValueKey<String>('review_close_button')));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await playController.startNewGame();
+        });
+        await tester.pumpAndSettle();
+
         final Finder resignBtn = find.byKey(
           const ValueKey<String>('play_resign_button'),
         );
@@ -401,6 +490,23 @@ void main() {
         );
         expect(find.text('Resigned — Black wins'), findsOneWidget);
         expect(playController.clock.isRunning, isFalse);
+
+        // Restart and verify active clock timeout flag ends game cleanly
+        await tester.runAsync(() async {
+          await playController.startNewGame();
+        });
+        playController.clock.advanceBy(const Duration(minutes: 4));
+        await tester.pumpAndSettle();
+        expect(playController.outcome, PlayGameOutcomeKind.flagged);
+        expect(find.text('Time Out — Black wins on time'), findsOneWidget);
+        expect(playController.clock.isRunning, isFalse);
+
+        // Cleanly stop any pending poll/review timers before test exit
+        await tester.runAsync(() async {
+          await engine.disconnect();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+        await tester.pumpAndSettle();
       },
     );
   });

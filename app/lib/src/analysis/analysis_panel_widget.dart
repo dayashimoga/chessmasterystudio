@@ -14,12 +14,14 @@ class AnalysisPanelWidget extends StatelessWidget {
     required this.engineController,
     required this.theme,
     required this.onConnectRequested,
+    this.onOpenEngineManager,
     this.onPreviewLine,
   });
 
   final EngineController engineController;
   final StudioBoardTheme theme;
   final VoidCallback onConnectRequested;
+  final VoidCallback? onOpenEngineManager;
   final ValueChanged<PvLineDto>? onPreviewLine;
 
   @override
@@ -87,6 +89,21 @@ class AnalysisPanelWidget extends StatelessWidget {
                 key: const ValueKey<String>('connect_engine_button'),
                 onPressed: onConnectRequested,
                 child: const Text('Connect'),
+              ),
+            ],
+            if (onOpenEngineManager != null) ...<Widget>[
+              const SizedBox(width: 6),
+              IconButton(
+                key: const ValueKey<String>(
+                  'open_engine_manager_analysis_button',
+                ),
+                tooltip: 'Engine Manager & Diagnostics',
+                onPressed: onOpenEngineManager,
+                icon: Icon(
+                  Icons.tune_rounded,
+                  size: 18,
+                  color: theme.panelText,
+                ),
               ),
             ],
           ],

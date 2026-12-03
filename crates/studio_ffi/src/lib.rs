@@ -487,7 +487,16 @@ mod tests {
         assert!(custom_rep.contains(r#""ok":true"#));
         assert!(custom_rep.contains("My Sicilian"));
 
-        // Subphase 9.2 Master Games & Tablebase FFI roundtrips
+        // Subphase 9.2 / 7.1.1 Master Games & Tablebase FFI roundtrips
+        let all_games_raw = curriculum_service::handle_list_master_games("{}");
+        assert!(all_games_raw.contains(r#""ok":true"#));
+        assert!(all_games_raw.contains("wei_yi_bruzon_2015"));
+        let era_concept_raw = curriculum_service::handle_list_master_games(
+            r#"{"era":"soviet_school","concept":"queenside_majority","player":"Fischer"}"#,
+        );
+        assert!(era_concept_raw.contains(r#""ok":true"#));
+        assert!(era_concept_raw.contains("spassky_fischer_1972_g6"));
+
         let games_raw = curriculum_service::handle_list_master_games(r#"{"query":"Morphy"}"#);
         assert!(games_raw.contains(r#""ok":true"#));
         assert!(games_raw.contains("morphy_opera_1858"));
@@ -726,6 +735,33 @@ mod tests {
             merge_val["data"]["merged_bundle"]["payload"]["settings"]["theme_preset"],
             "marble"
         );
+
+        // Subphase 8.1.1 Video Render Plan FFI roundtrip (castling + checkmate)
+        let video_raw = curriculum_service::handle_build_video_render_plan(
+            &serde_json::json!({
+                "pgn": "[White \"Morphy\"]\n[Black \"Duke\"]\n[Result \"1-0\"]\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0",
+                "aspect": "portrait9x16",
+                "resolution": "hd720p",
+                "fps": 30,
+                "ms_per_ply": 500,
+                "intro_ms": 400,
+                "outro_ms": 1000
+            })
+            .to_string(),
+        );
+        let Ok(video_val) = serde_json::from_str::<serde_json::Value>(&video_raw) else {
+            panic!("video plan envelope invalid JSON: {video_raw}");
+        };
+        assert_eq!(video_val["ok"], true);
+        assert_eq!(video_val["data"]["width"], 720);
+        assert_eq!(video_val["data"]["height"], 1280);
+        assert_eq!(video_val["data"]["total_plies"], 7);
+        let Some(vframes) = video_val["data"]["frames"].as_array() else {
+            panic!("video plan frames missing array");
+        };
+        assert_eq!(vframes.len(), 8);
+        assert_eq!(vframes[7]["san"], "Qxf7#");
+        assert_eq!(vframes[7]["checking_king_square"], "e8");
     }
 
     #[test]
@@ -805,5 +841,331 @@ mod tests {
             panic!("tampered sync envelope invalid: {tampered_raw}");
         };
         assert_eq!(tampered_val["ok"], false);
+
+        // 6. Cross-platform engine discovery diagnostics never panic on missing dirs
+        let disc_raw =
+            engine_service::handle_native_engine_discover(r#"{"candidates":["Z:/missing/bin"]}"#);
+        let Ok(disc_val) = serde_json::from_str::<serde_json::Value>(&disc_raw) else {
+            panic!("invalid engine discover envelope: {disc_raw}");
+        };
+        assert_eq!(disc_val["ok"], true);
+        assert!(disc_val["data"]["guidance"].is_string());
+    }
+
+    #[test]
+    fn ffi_exports_c_abi_session_transaction_variation_and_analysis_roundtrip() {
+        use std::ffi::CStr;
+
+        fn consume_c_ptr(ptr: *mut core::ffi::c_char) -> serde_json::Value {
+            assert!(!ptr.is_null(), "FFI returned null CString pointer");
+            // SAFETY: Pointer freshly returned by a studio_ffi C-ABI function and freed immediately below.
+            let raw = unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned();
+            // SAFETY: Matches the CString::into_raw allocation from studio_ffi.
+            unsafe { ffi_exports::studio_ffi_free_cstring(ptr) };
+            match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(v) => v,
+                Err(e) => panic!("invalid JSON envelope from FFI: {e}: {raw}"),
+            }
+        }
+
+        // Create default session
+        let created = consume_c_ptr(ffi_exports::studio_ffi_create_session(core::ptr::null(), 0));
+        assert_eq!(created["ok"], true);
+        let sid = created["data"]["session_id"].as_u64().unwrap_or(0);
+        assert!(sid > 0);
+
+        let snap = consume_c_ptr(ffi_exports::studio_ffi_snapshot(sid));
+        assert_eq!(snap["ok"], true);
+        let legal = consume_c_ptr(ffi_exports::studio_ffi_legal_moves(sid));
+        assert_eq!(legal["ok"], true);
+        assert_eq!(legal["data"].as_array().map(|a| a.len()), Some(20));
+
+        // Apply e2e4 -> undo -> redo -> jump to root node 0
+        let mv_bytes = br#"{"expected_epoch":0,"from":"e2","to":"e4","promotion":null}"#;
+        let mv = consume_c_ptr(ffi_exports::studio_ffi_apply_move(
+            sid,
+            mv_bytes.as_ptr(),
+            mv_bytes.len(),
+        ));
+        assert_eq!(mv["ok"], true);
+        assert_eq!(mv["data"]["san"], "e4");
+
+        let undone = consume_c_ptr(ffi_exports::studio_ffi_undo(sid, 1));
+        assert_eq!(undone["ok"], true);
+        let redone = consume_c_ptr(ffi_exports::studio_ffi_redo(sid, 2, 0));
+        assert_eq!(redone["ok"], true);
+        let jumped = consume_c_ptr(ffi_exports::studio_ffi_jump_to_node(sid, 3, 0));
+        assert_eq!(jumped["ok"], true);
+
+        // Variation tree, comment & NAG mutations
+        let tree = consume_c_ptr(ffi_exports::studio_ffi_get_variation_tree(sid));
+        assert_eq!(tree["ok"], true);
+        let comment_bytes = br#""Central opening""#;
+        // SAFETY: Valid non-null JSON payload.
+        let commented = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_set_node_comment(
+                sid,
+                4,
+                1,
+                comment_bytes.as_ptr(),
+                comment_bytes.len(),
+            )
+        });
+        assert_eq!(commented["ok"], true);
+        let nag_bytes = br#"[1]"#;
+        // SAFETY: Valid non-null JSON payload.
+        let nagged = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_set_node_nags(sid, 5, 1, nag_bytes.as_ptr(), nag_bytes.len())
+        });
+        assert_eq!(nagged["ok"], true);
+
+        // Isolated preview + PGN parse + null-move + position validation + analysis
+        let preview_bytes = br#"[{"from":"d2","to":"d4","promotion":null}]"#;
+        let preview = consume_c_ptr(ffi_exports::studio_ffi_preview_from_session(
+            sid,
+            preview_bytes.as_ptr(),
+            preview_bytes.len(),
+        ));
+        assert_eq!(preview["ok"], true);
+
+        let fen = b"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        // SAFETY: Valid UTF-8 FEN slice.
+        let validated = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_validate_position(fen.as_ptr(), fen.len())
+        });
+        assert_eq!(validated["ok"], true);
+        // SAFETY: Valid UTF-8 FEN slice.
+        let null_mv = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_null_move_fen(fen.as_ptr(), fen.len())
+        });
+        assert_eq!(null_mv["ok"], true);
+        // SAFETY: Valid UTF-8 FEN slice.
+        let analyzed = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_analyze_position(fen.as_ptr(), fen.len())
+        });
+        assert_eq!(analyzed["ok"], true);
+
+        let pgn = b"1. e4 c5 2. Nf3 d6 *";
+        let parsed = consume_c_ptr(ffi_exports::studio_ffi_parse_pgn(pgn.as_ptr(), pgn.len()));
+        assert_eq!(parsed["ok"], true);
+        let parsed_sid = parsed["data"]["session_id"].as_u64().unwrap_or(0);
+        let _ = consume_c_ptr(ffi_exports::studio_ffi_destroy_session(parsed_sid));
+
+        // Clean destroy
+        let destroyed = consume_c_ptr(ffi_exports::studio_ffi_destroy_session(sid));
+        assert_eq!(destroyed["ok"], true);
+    }
+
+    #[test]
+    fn ffi_exports_stage6_to_10_c_abi_roundtrips_and_adversarial_fuzz() {
+        use std::ffi::CStr;
+
+        fn consume_c_ptr(ptr: *mut core::ffi::c_char) -> serde_json::Value {
+            assert!(!ptr.is_null(), "FFI returned null CString pointer");
+            // SAFETY: Pointer freshly returned by a studio_ffi C-ABI function and freed immediately below.
+            let raw = unsafe { CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned();
+            // SAFETY: Matches the CString::into_raw allocation from studio_ffi.
+            unsafe { ffi_exports::studio_ffi_free_cstring(ptr) };
+            match serde_json::from_str::<serde_json::Value>(&raw) {
+                Ok(v) => v,
+                Err(e) => panic!("invalid JSON envelope from FFI: {e}: {raw}"),
+            }
+        }
+
+        // 1. Excessive length guard & null-pointer safety on Stage 6-10 C-ABI entrypoints
+        let sample_ok = b"{}";
+        // SAFETY: Intentional length overflow check; read_utf8_slice rejects len > isize::MAX before slicing.
+        let len_err = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_build_video_render_plan(sample_ok.as_ptr(), usize::MAX)
+        });
+        assert_eq!(len_err["ok"], false);
+        assert_eq!(len_err["error"]["code"], "InvalidUtf8");
+
+        // SAFETY: Intentional null-pointer guard test with non-zero length.
+        let null_sync = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_verify_and_merge_sync_bundle(core::ptr::null(), 16)
+        });
+        assert_eq!(null_sync["ok"], false);
+        assert_eq!(null_sync["error"]["code"], "InvalidUtf8");
+
+        // 2. Stage 7-10 C-ABI happy-path & validation roundtrips
+        let mg_query = br#"{"query":"Morphy","theme":null,"era":"romantic"}"#;
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let mg_res = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_list_master_games(mg_query.as_ptr(), mg_query.len())
+        });
+        assert_eq!(mg_res["ok"], true);
+        assert!(!mg_res["data"].as_array().is_none_or(Vec::is_empty));
+
+        let prep_sample = consume_c_ptr(ffi_exports::studio_ffi_sample_opponent_prep_pgn());
+        assert_eq!(prep_sample["ok"], true);
+        let sample_pgn = prep_sample["data"].as_str().unwrap_or("");
+        assert!(!sample_pgn.is_empty());
+
+        let prep_req = serde_json::json!({
+            "multi_pgn": sample_pgn,
+            "target_opponent": "Rival, Elena"
+        })
+        .to_string();
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let prep_res = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_analyze_opponent_pgn(prep_req.as_ptr(), prep_req.len())
+        });
+        assert_eq!(prep_res["ok"], true);
+
+        let bad_fps_video_req =
+            br#"{"pgn":"1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0","fps":120}"#;
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let bad_fps_res = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_build_video_render_plan(
+                bad_fps_video_req.as_ptr(),
+                bad_fps_video_req.len(),
+            )
+        });
+        assert_eq!(bad_fps_res["ok"], false);
+
+        let video_req = br#"{"pgn":"1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0","aspect":"square1x1","resolution":"hd720p","fps":30,"ms_per_ply":50,"intro_ms":0,"outro_ms":20000}"#;
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let video_res = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_build_video_render_plan(video_req.as_ptr(), video_req.len())
+        });
+        assert_eq!(video_res["ok"], true);
+        assert_eq!(video_res["data"]["total_plies"], 7);
+        assert_eq!(video_res["data"]["fps"], 30);
+        // ms_per_ply (50 -> 200) and outro_ms (20000 -> 15000) clamped safely
+        assert_eq!(video_res["data"]["frames"][1]["duration_ms"], 200);
+        assert_eq!(video_res["data"]["frames"][7]["duration_ms"], 15200);
+
+        let export_req = br#"{
+            "bundle_id":"audit_b1",
+            "device_id":"audit_dev",
+            "exported_at_epoch_ms":1000,
+            "payload":{
+                "fsrs_cards":[],
+                "telemetry_events":[],
+                "study_notes":[],
+                "custom_repertoires":[],
+                "saved_pgns":[],
+                "settings":{
+                    "theme_preset":"classic",
+                    "piece_style":"classicStaunton",
+                    "coordinate_mode":"insideCorners",
+                    "animation_speed":"normal",
+                    "visual_clarity_mode":false,
+                    "sound_enabled":true,
+                    "blindfold_hide_pieces":false,
+                    "onboarding_completed":true,
+                    "onboarding_skill_level":"INVALID_TIER",
+                    "video_defaults_json":"{\"fps\":30}",
+                    "updated_at_epoch_ms":1000
+                }
+            }
+        }"#;
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let exported = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_export_sync_bundle(export_req.as_ptr(), export_req.len())
+        });
+        assert_eq!(exported["ok"], true);
+        assert_eq!(
+            exported["data"]["payload"]["settings"]["onboarding_completed"],
+            true
+        );
+        assert_eq!(
+            exported["data"]["payload"]["settings"]["onboarding_skill_level"],
+            "intermediate"
+        );
+
+        let merge_req = serde_json::json!({
+            "local_payload": export_req_empty_payload(),
+            "incoming_bundle_json": exported["data"].to_string(),
+            "merge_bundle_id": "audit_merge",
+            "merge_device_id": "audit_dev_2",
+            "merged_at_epoch_ms": 2000
+        })
+        .to_string();
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let merged = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_verify_and_merge_sync_bundle(
+                merge_req.as_ptr(),
+                merge_req.len(),
+            )
+        });
+        assert_eq!(merged["ok"], true);
+        assert_eq!(
+            merged["data"]["merged_bundle"]["payload"]["settings"]["video_defaults_json"],
+            "{\"fps\":30}"
+        );
+
+        // 3. Deterministic adversarial fuzzing across PGN, Video, Prep, Sync, and FEN C-ABI entrypoints
+        let mut rng: u64 = 0xA5A5_1337_C0DE_9911;
+        let mut next_u64 = || -> u64 {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+        let fuzz_seeds = [
+            "1. e4 e5 } * ",
+            "{\"pgn\":\"1. e4 e99\",\"fps\":0}",
+            "{\"pgn_bundle\":\"[Event \\\"x\\\"]\\n1. Nf3 d5\"}",
+            "{\"incoming_bundle_json\":\"{tampered}\"}",
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ];
+        for i in 0..300usize {
+            let mut bytes = fuzz_seeds[i % fuzz_seeds.len()].as_bytes().to_vec();
+            let edits = (next_u64() % 4) + 1;
+            for _ in 0..edits {
+                if bytes.is_empty() {
+                    break;
+                }
+                let p = (next_u64() as usize) % bytes.len();
+                bytes[p] = match next_u64() % 4 {
+                    0 => b"}\"{}[]\\\0\n$99"[next_u64() as usize % 11],
+                    1 => (next_u64() & 0xFF) as u8,
+                    _ => bytes[bytes.len() - 1 - p],
+                };
+            }
+            // None of these untrusted buffers may ever panic or return a null CString pointer.
+            let p1 = ffi_exports::studio_ffi_parse_pgn(bytes.as_ptr(), bytes.len());
+            let _ = consume_c_ptr(p1);
+            // SAFETY: Valid slice `[bytes.as_ptr()..bytes.len()]` inside test vector.
+            let p2 = unsafe {
+                ffi_exports::studio_ffi_build_video_render_plan(bytes.as_ptr(), bytes.len())
+            };
+            let _ = consume_c_ptr(p2);
+            // SAFETY: Valid slice `[bytes.as_ptr()..bytes.len()]` inside test vector.
+            let p3 = unsafe {
+                ffi_exports::studio_ffi_analyze_opponent_pgn(bytes.as_ptr(), bytes.len())
+            };
+            let _ = consume_c_ptr(p3);
+            // SAFETY: Valid slice `[bytes.as_ptr()..bytes.len()]` inside test vector.
+            let p4 =
+                unsafe { ffi_exports::studio_ffi_validate_position(bytes.as_ptr(), bytes.len()) };
+            let _ = consume_c_ptr(p4);
+        }
+    }
+
+    fn export_req_empty_payload() -> serde_json::Value {
+        serde_json::json!({
+            "fsrs_cards": [],
+            "telemetry_events": [],
+            "study_notes": [],
+            "custom_repertoires": [],
+            "saved_pgns": [],
+            "settings": {
+                "theme_preset": "classic",
+                "piece_style": "classicStaunton",
+                "coordinate_mode": "insideCorners",
+                "animation_speed": "normal",
+                "visual_clarity_mode": false,
+                "sound_enabled": true,
+                "blindfold_hide_pieces": false,
+                "updated_at_epoch_ms": 0
+            }
+        })
     }
 }

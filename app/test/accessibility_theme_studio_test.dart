@@ -42,7 +42,7 @@ void main() {
   });
 
   group('Subphase 11.2 WCAG Contrast Audit & Custom Theme Safety', () {
-    test('all 8 built-in presets pass WCAG AA+ audit & auto-fix repairs bad foregrounds',
+    test('all 8 built-in presets pass WCAG AA+ audit across Light/Dark & auto-fix repairs bad foregrounds',
         () {
       for (final StudioBoardTheme presetTheme in BoardThemeRegistry.all) {
         final StudioThemeContrastAudit audit = presetTheme.auditContrast();
@@ -51,6 +51,28 @@ void main() {
           isTrue,
           reason: 'Theme ${presetTheme.preset.name} failed WCAG AA+ audit',
         );
+        for (final Brightness brightness in Brightness.values) {
+          final StudioBoardTheme adapted =
+              BoardThemeRegistry.adaptSurfaceBrightness(
+            presetTheme,
+            brightness,
+          );
+          expect(
+            adapted.auditContrast().passesWcagAa,
+            isTrue,
+            reason:
+                'Theme ${presetTheme.preset.name} failed WCAG in ${brightness.name} shell',
+          );
+          final StudioBoardTheme roundtripped =
+              BoardThemeRegistry.fromOverrideMap(
+            BoardThemeRegistry.toOverrideMap(adapted),
+          );
+          expect(
+            roundtripped.auditContrast().passesWcagAa,
+            isTrue,
+          );
+          expect(roundtripped.panelSurface, adapted.panelSurface);
+        }
       }
 
       // Intentionally unreadable white-on-white panel + gray-on-cream coords

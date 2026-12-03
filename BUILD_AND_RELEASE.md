@@ -1,6 +1,6 @@
 # Build, Signing & Release Guide (`BUILD_AND_RELEASE.md`)
 
-**Document Status:** Release v0.1.0 (Stage 12 Complete)  
+**Document Status:** Release `v0.1.0` (Stages `0–11` Complete)  
 
 ---
 

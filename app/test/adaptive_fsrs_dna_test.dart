@@ -6,6 +6,7 @@ import 'package:chess_mastery_studio/src/bridge/bridge_models.dart';
 import 'package:chess_mastery_studio/src/bridge/studio_bridge.dart';
 import 'package:chess_mastery_studio/src/review/review_models.dart';
 import 'package:chess_mastery_studio/src/state/game_session_controller.dart';
+import 'package:chess_mastery_studio/src/storage/studio_database.dart';
 import 'package:chess_mastery_studio/src/ui/studio_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -390,6 +391,74 @@ void main() {
         await tester.runAsync(() async {
           adaptive.dispose();
           session.dispose();
+        });
+      },
+    );
+
+    testWidgets(
+      'FSRS intervals, Mistake DNA telemetry, day epoch, and completed curriculum DAG modules survive real SQLite restart',
+      (WidgetTester tester) async {
+        final Directory tmpDir = Directory.systemTemp.createTempSync(
+          'cms_subphase_6_1_1_',
+        );
+        addTearDown(() {
+          if (tmpDir.existsSync()) {
+            tmpDir.deleteSync(recursive: true);
+          }
+        });
+        final String dbPath = '${tmpDir.path}/adaptive_restart.db';
+
+        late int expectedDueDay;
+        late double expectedStability;
+
+        // Session 1: seed, rate FSRS card, advance day, and record completed curriculum module
+        await tester.runAsync(() async {
+          final StudioDatabase db1 = StudioDatabase.openFile(dbPath);
+          final AdaptiveTrainingController ctrl1 = AdaptiveTrainingController(
+            bridge: bridge,
+            database: db1,
+          );
+          await ctrl1.ensureInitialized();
+          expect(ctrl1.currentDay, equals(12));
+
+          final FsrsReviewOutcomeDto? outcome = await ctrl1.submitCardReview(
+            'tactic:pin_01',
+            FsrsRatingDto.easy,
+          );
+          expect(outcome, isNotNull);
+          expectedDueDay = outcome!.nextDueDay;
+          expectedStability = outcome.updatedCard.stability;
+
+          await ctrl1.advanceDay(1);
+          await db1.saveCompletedModuleIds(const <String>['t1_movement_01']);
+
+          ctrl1.dispose();
+          await db1.close();
+        });
+
+        // Session 2 (simulated cold app restart on same SQLite file)
+        await tester.runAsync(() async {
+          final StudioDatabase db2 = StudioDatabase.openFile(dbPath);
+          final AdaptiveTrainingController ctrl2 = AdaptiveTrainingController(
+            bridge: bridge,
+            database: db2,
+          );
+          await ctrl2.ensureInitialized();
+
+          expect(ctrl2.currentDay, equals(13));
+          final FsrsCardStateDto? reloadedCard = ctrl2.cardById('tactic:pin_01');
+          expect(reloadedCard, isNotNull);
+          expect(reloadedCard!.reps, equals(3));
+          expect(reloadedCard.dueDay, equals(expectedDueDay));
+          expect(reloadedCard.stability, closeTo(expectedStability, 0.0001));
+          expect(ctrl2.telemetryEvents.length, equals(6));
+          expect(ctrl2.statusMessage, contains('Reloaded'));
+
+          final List<String> completed = await db2.loadCompletedModuleIds();
+          expect(completed, equals(const <String>['t1_movement_01']));
+
+          ctrl2.dispose();
+          await db2.close();
         });
       },
     );

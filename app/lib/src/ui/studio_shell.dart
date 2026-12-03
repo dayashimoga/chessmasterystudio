@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../adaptive/adaptive_analytics_panel.dart';
+import '../adaptive/adaptive_models.dart';
 import '../adaptive/adaptive_training_controller.dart';
 import '../analysis/analysis_panel_widget.dart';
 import '../analysis/eval_bar_widget.dart';
@@ -13,6 +14,7 @@ import '../analysis/variation_tree_panel.dart';
 import '../analysis/xray_models.dart';
 import '../analysis/xray_panel_widget.dart';
 import '../audio/board_sound_service.dart';
+import '../board/app_theme_controller.dart';
 import '../board/board_animation_state.dart';
 import '../board/board_arrows.dart';
 import '../board/board_heatmap.dart';
@@ -27,16 +29,21 @@ import '../coach/llm_coach_adapter.dart';
 import '../curriculum/curriculum_models.dart';
 import '../curriculum/lesson_player_widget.dart';
 import '../engine/engine_controller.dart';
+import '../engine/engine_manager_panel.dart';
+import '../engine/engine_models.dart';
 import '../engine/engine_service.dart';
 import '../labs/visualization_labs_controller.dart';
 import '../labs/visualization_labs_panel.dart';
+import '../onboarding/onboarding_models.dart';
+import '../onboarding/onboarding_wizard_card.dart';
 import '../openings/master_games_controller.dart';
-import '../openings/master_games_models.dart';
 import '../openings/master_games_panel.dart';
 import '../openings/opening_repertoire_controller.dart';
 import '../openings/opening_repertoire_panel.dart';
 import '../openings/prep_notebook_controller.dart';
+import '../openings/prep_notebook_models.dart';
 import '../openings/prep_notebook_panel.dart';
+import '../openings/repertoire_models.dart';
 import '../performance/frame_budget_monitor.dart';
 import '../performance/performance_3d_panel.dart';
 import '../play/play_mode_controller.dart';
@@ -47,6 +54,9 @@ import '../review/post_game_review_panel.dart';
 import '../state/game_session_controller.dart';
 import '../storage/storage_sync_controller.dart';
 import '../storage/storage_sync_panel.dart';
+import '../storage/studio_database.dart';
+import '../video/game_to_video_studio_panel.dart';
+import '../video/video_export_controller.dart';
 
 /// Responsive viewport classes aligned with UI_UX_GUIDELINES.md.
 enum StudioBreakpoint {
@@ -88,6 +98,9 @@ class StudioShell extends StatefulWidget {
     this.prepNotebookController,
     this.adaptiveController,
     this.storageController,
+    this.videoController,
+    this.themeController,
+    this.database,
     this.llmTransport,
     this.initialSnapshot,
     this.initialTheme = BoardThemePreset.classic,
@@ -95,6 +108,7 @@ class StudioShell extends StatefulWidget {
     this.initialCoordinateMode = CoordinateDisplayMode.insideCorners,
     this.initialAnimationSpeed = AnimationSpeedPreset.normal,
     this.initialVisualClarity = false,
+    this.showOnboardingOnLaunch,
   });
 
   final StudioBridge? bridge;
@@ -110,6 +124,9 @@ class StudioShell extends StatefulWidget {
   final PrepNotebookController? prepNotebookController;
   final AdaptiveTrainingController? adaptiveController;
   final StorageSyncController? storageController;
+  final VideoExportController? videoController;
+  final AppThemeController? themeController;
+  final StudioDatabase? database;
   final LlmJsonTransport? llmTransport;
   final BoardSnapshotDto? initialSnapshot;
 
@@ -118,6 +135,7 @@ class StudioShell extends StatefulWidget {
   final CoordinateDisplayMode initialCoordinateMode;
   final AnimationSpeedPreset initialAnimationSpeed;
   final bool initialVisualClarity;
+  final bool? showOnboardingOnLaunch;
 
   @override
   State<StudioShell> createState() => _StudioShellState();
@@ -137,7 +155,9 @@ class _StudioShellState extends State<StudioShell> {
   PrepNotebookController? _ownedPrepNotebookController;
   AdaptiveTrainingController? _ownedAdaptiveController;
   StorageSyncController? _ownedStorageController;
+  VideoExportController? _ownedVideoController;
   FrameBudgetMonitor? _ownedFrameMonitor;
+  AppThemeController? _ownedThemeController;
   bool _showingPostGameReview = false;
   bool _showingVisualizationLabs = false;
   bool _showingOpeningRepertoire = false;
@@ -145,11 +165,38 @@ class _StudioShellState extends State<StudioShell> {
   bool _showingPrepNotebook = false;
   bool _showingAdaptiveDashboard = false;
   bool _showingStorageSync = false;
+  bool _showingVideoStudio = false;
+  bool _showingOnboarding = false;
+  bool _showingOnboardingBanner = false;
+  OnboardingSkillLevel _onboardingSkillLevel =
+      OnboardingSkillLevel.intermediate;
   bool _showingThemeStudio = false;
   bool _showingPerformance3d = false;
-  StudioBoardTheme? _customThemeOverride;
+  bool _showingEngineManager = false;
+  bool _showingWorkspaceHub = false;
+  bool _fullscreenBoardMode = false;
   bool _blindfoldHidePieces = false;
   bool _perspective3dMode = false;
+  final Map<String, double> _workspaceScrollOffsets = <String, double>{};
+  double _mobileBoardFraction = 0.44;
+  bool _mobileBoardCompact = false;
+
+  String _activeWorkspaceViewKey() {
+    if (_showingWorkspaceHub) return 'overlay_hub';
+    if (_showingOnboarding) return 'overlay_onboarding';
+    if (_showingEngineManager) return 'overlay_engine';
+    if (_showingPerformance3d) return 'overlay_perf3d';
+    if (_showingThemeStudio) return 'overlay_theme';
+    if (_showingStorageSync) return 'overlay_storage';
+    if (_showingVideoStudio) return 'overlay_video';
+    if (_showingAdaptiveDashboard) return 'overlay_adaptive';
+    if (_showingPrepNotebook) return 'overlay_prep';
+    if (_showingMasterGames) return 'overlay_masters';
+    if (_showingOpeningRepertoire) return 'overlay_repertoire';
+    if (_showingVisualizationLabs) return 'overlay_labs';
+    if (_showingPostGameReview) return 'overlay_review';
+    return 'tab_${_activeTab.name}';
+  }
 
   bool get _hasOverlayOpen =>
       _showingPostGameReview ||
@@ -159,10 +206,16 @@ class _StudioShellState extends State<StudioShell> {
       _showingPrepNotebook ||
       _showingAdaptiveDashboard ||
       _showingStorageSync ||
+      _showingVideoStudio ||
+      _showingOnboarding ||
       _showingThemeStudio ||
-      _showingPerformance3d;
+      _showingPerformance3d ||
+      _showingEngineManager ||
+      _showingWorkspaceHub;
 
   void _clearOverlays() {
+    _ownedVideoController?.pausePreviewPlayback();
+    widget.videoController?.pausePreviewPlayback();
     _showingPostGameReview = false;
     _showingVisualizationLabs = false;
     _showingOpeningRepertoire = false;
@@ -170,8 +223,12 @@ class _StudioShellState extends State<StudioShell> {
     _showingPrepNotebook = false;
     _showingAdaptiveDashboard = false;
     _showingStorageSync = false;
+    _showingVideoStudio = false;
+    _showingOnboarding = false;
     _showingThemeStudio = false;
     _showingPerformance3d = false;
+    _showingEngineManager = false;
+    _showingWorkspaceHub = false;
   }
 
   final FocusNode _boardFocusNode = FocusNode(debugLabel: 'chess_board_focus');
@@ -225,7 +282,8 @@ class _StudioShellState extends State<StudioShell> {
       (_ownedEngineController ??= EngineController(
         service: createEngineService(),
         studioBridge: _activeBridge,
-      ));
+        database: widget.database,
+      )..addListener(_onServiceChanged));
 
   StudioBridge _resolveBridge() =>
       _activeBridge ?? (_ownedBridge ??= createStudioBridge());
@@ -270,6 +328,7 @@ class _StudioShellState extends State<StudioShell> {
   void _openPostGameReview() {
     final PostGameReviewController? rev = _ensureReviewController();
     if (rev == null) return;
+    _playController?.stopPlayingMode();
     setState(() {
       _clearOverlays();
       _showingPostGameReview = true;
@@ -322,6 +381,8 @@ class _StudioShellState extends State<StudioShell> {
     return _ownedMasterGamesController ??= MasterGamesController(
       bridge: _resolveBridge(),
       sessionController: _activeController,
+      database: widget.database,
+      engineController: _engineController,
     )..addListener(_onServiceChanged);
   }
 
@@ -360,6 +421,7 @@ class _StudioShellState extends State<StudioShell> {
     return _ownedAdaptiveController ??= AdaptiveTrainingController(
       bridge: _resolveBridge(),
       sessionController: _activeController,
+      database: widget.database,
     )..addListener(_onServiceChanged);
   }
 
@@ -378,6 +440,7 @@ class _StudioShellState extends State<StudioShell> {
     }
     return _ownedStorageController ??= StorageSyncController(
       bridge: _resolveBridge(),
+      database: widget.database,
     )..addListener(_onServiceChanged);
   }
 
@@ -388,6 +451,172 @@ class _StudioShellState extends State<StudioShell> {
       _showingStorageSync = true;
     });
     unawaited(storage.refreshDiagnostics());
+  }
+
+  VideoExportController _ensureVideoController() {
+    if (widget.videoController != null) {
+      return widget.videoController!;
+    }
+    return _ownedVideoController ??= (VideoExportController(
+      bridge: _resolveBridge(),
+    )
+      ..theme = _theme
+      ..pieceStyle = _pieceStyle
+      ..coordinateMode = _coordinateMode
+      ..soundPreset = _soundService.preset
+      ..flipped = _flipped
+      ..addListener(_onServiceChanged));
+  }
+
+  void _openVideoStudio() {
+    final VideoExportController video = _ensureVideoController();
+    setState(() {
+      _clearOverlays();
+      _showingVideoStudio = true;
+    });
+    unawaited(video.ensureDefaultExportDirectory());
+    unawaited(video.ensureLibraryLoaded());
+  }
+
+  void _openOnboarding() {
+    setState(() {
+      _clearOverlays();
+      _showingOnboarding = true;
+    });
+  }
+
+  Future<void> _loadOnboardingPreference() async {
+    if (widget.showOnboardingOnLaunch == true) {
+      if (mounted) {
+        setState(() {
+          _showingOnboardingBanner = true;
+        });
+      }
+      return;
+    }
+    if (widget.showOnboardingOnLaunch == false) {
+      return;
+    }
+    final db = widget.database;
+    if (db == null) return;
+    try {
+      final OnboardingStateDto state = await db.loadOnboardingState();
+      if (!mounted) return;
+      setState(() {
+        _onboardingSkillLevel = state.skillLevel;
+        if (!state.completed) {
+          _showingOnboardingBanner = true;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _completeOnboarding(
+    OnboardingSkillLevel skill, {
+    required bool launchTrack,
+  }) async {
+    _onboardingSkillLevel = skill;
+    final db = widget.database;
+    if (db != null) {
+      try {
+        await db.saveOnboardingState(
+          OnboardingStateDto(
+            completed: true,
+            skillLevel: skill,
+            updatedAtEpochMs: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (!launchTrack) {
+      setState(() {
+        _showingOnboarding = false;
+        _showingOnboardingBanner = false;
+      });
+      return;
+    }
+    _showingOnboardingBanner = false;
+    switch (skill) {
+      case OnboardingSkillLevel.beginner:
+        setState(() {
+          _clearOverlays();
+          _activeTab = _StudioPanelTab.learn;
+        });
+      case OnboardingSkillLevel.intermediate:
+        _openOpeningRepertoire();
+      case OnboardingSkillLevel.advanced:
+        _openPrepNotebook();
+    }
+  }
+
+  Future<String?> _fenForSamplePgn(String pgn) async {
+    final StudioBridge bridge = _resolveBridge();
+    final PgnSessionCreatedDto created = await bridge.parsePgn(pgn);
+    try {
+      return created.snapshot.fen;
+    } finally {
+      await bridge.destroySession(created.sessionId);
+    }
+  }
+
+  Future<void> _exportPrepOpeningToFsrs(
+    String targetOpponent,
+    OpponentOpeningStatDto stat,
+  ) async {
+    final String? fen = await _fenForSamplePgn(stat.samplePgn);
+    if (fen == null || !mounted) return;
+    final AdaptiveTrainingController adaptive = _ensureAdaptiveController();
+    final String slug = targetOpponent
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final String cardId =
+        'prep:${slug.isEmpty ? "opponent" : slug}_${stat.lineSan.hashCode.abs()}';
+    await adaptive.upsertCustomDrillCard(
+      cardId: cardId,
+      title: 'Prep vs $targetOpponent: ${stat.lineSan}',
+      prompt:
+          'Practice against $targetOpponent (${stat.gamesCount}g, score ${stat.scorePct.toStringAsFixed(1)}%).',
+      fen: fen,
+      phase: GamePhaseBucketDto.opening,
+      motif: 'opponent_prep',
+    );
+    if (mounted) {
+      setState(() {
+        _actionFeedback = 'Exported "${stat.lineSan}" to FSRS Drills.';
+      });
+    }
+  }
+
+  Future<void> _exportAllPrepOpeningsToFsrs(
+    OpponentPgnDossierDto dossier,
+  ) async {
+    int count = 0;
+    for (final OpponentOpeningStatDto stat in dossier.topOpenings) {
+      final String? fen = await _fenForSamplePgn(stat.samplePgn);
+      if (fen == null || !mounted) continue;
+      final AdaptiveTrainingController adaptive = _ensureAdaptiveController();
+      final String slug = dossier.targetOpponent
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+          .replaceAll(RegExp(r'^_+|_+$'), '');
+      final String cardId =
+          'prep:${slug.isEmpty ? "opponent" : slug}_${stat.lineSan.hashCode.abs()}';
+      await adaptive.upsertCustomDrillCard(
+        cardId: cardId,
+        title: 'Prep vs ${dossier.targetOpponent}: ${stat.lineSan}',
+        prompt:
+            'Practice against ${dossier.targetOpponent} (${stat.gamesCount}g, ${stat.scorePct.toStringAsFixed(1)}%).',
+        fen: fen,
+        phase: GamePhaseBucketDto.opening,
+        motif: 'opponent_prep',
+      );
+      count += 1;
+    }
+    if (mounted && count > 0) {
+      _openAdaptiveDashboard();
+    }
   }
 
   void _openThemeStudio() {
@@ -409,17 +638,56 @@ class _StudioShellState extends State<StudioShell> {
     });
   }
 
+  void _openEngineManager() {
+    setState(() {
+      _clearOverlays();
+      _showingEngineManager = true;
+    });
+  }
+
+  void _openWorkspaceHub() {
+    setState(() {
+      final bool wasOpen = _showingWorkspaceHub;
+      _clearOverlays();
+      _showingWorkspaceHub = !wasOpen;
+    });
+  }
+
+  AppThemeController get _themeController =>
+      widget.themeController ??
+      (_ownedThemeController ??= AppThemeController(
+        database: widget.database,
+        initialBoardPreset: widget.initialTheme,
+        initialPieceStyle: widget.initialPieceStyle,
+        initialCoordinateMode: widget.initialCoordinateMode,
+        initialAnimationSpeed: widget.initialAnimationSpeed,
+        initialVisualClarity: widget.initialVisualClarity,
+      ));
+
+  void _syncFromThemeController() {
+    final AppThemeController tc = _themeController;
+    _selectedThemePreset = tc.boardPreset;
+    _pieceStyle = tc.pieceStyle;
+    _coordinateMode = tc.coordinateMode;
+    _animationSpeed = tc.animationSpeed;
+    _visualClarityMode = tc.visualClarityMode;
+    _blindfoldHidePieces = tc.blindfoldHidePieces;
+    _soundService.setPreset(tc.soundTheme);
+  }
+
+  void _onThemeControllerChanged() {
+    if (!mounted) return;
+    setState(_syncFromThemeController);
+  }
+
   @override
   void initState() {
     super.initState();
-    _selectedThemePreset = widget.initialTheme;
-    _pieceStyle = widget.initialPieceStyle;
-    _coordinateMode = widget.initialCoordinateMode;
-    _animationSpeed = widget.initialAnimationSpeed;
-    _visualClarityMode = widget.initialVisualClarity;
     _ownedSoundService ??= widget.soundService == null
         ? BoardSoundService()
         : null;
+    _syncFromThemeController();
+    _themeController.addListener(_onThemeControllerChanged);
     _soundService.addListener(_onServiceChanged);
     widget.engineController?.addListener(_onServiceChanged);
     widget.playController?.addListener(_onServiceChanged);
@@ -429,6 +697,11 @@ class _StudioShellState extends State<StudioShell> {
     widget.prepNotebookController?.addListener(_onServiceChanged);
     widget.adaptiveController?.addListener(_onServiceChanged);
     widget.storageController?.addListener(_onServiceChanged);
+    widget.videoController?.addListener(_onServiceChanged);
+    if (widget.database != null && widget.engineController == null) {
+      unawaited(_engineController.loadSavedConfig());
+    }
+    unawaited(_loadOnboardingPreference());
     _initSession();
   }
 
@@ -804,6 +1077,12 @@ class _StudioShellState extends State<StudioShell> {
     widget.storageController?.removeListener(_onServiceChanged);
     _ownedStorageController?.removeListener(_onServiceChanged);
     _ownedStorageController?.dispose();
+    widget.videoController?.removeListener(_onServiceChanged);
+    _ownedVideoController?.removeListener(_onServiceChanged);
+    _ownedVideoController?.dispose();
+    widget.themeController?.removeListener(_onThemeControllerChanged);
+    _ownedThemeController?.removeListener(_onThemeControllerChanged);
+    _ownedThemeController?.dispose();
     _ownedFrameMonitor?.dispose();
     _boardFocusNode.dispose();
     _quickMoveFocusNode.dispose();
@@ -811,8 +1090,7 @@ class _StudioShellState extends State<StudioShell> {
     super.dispose();
   }
 
-  StudioBoardTheme get _theme =>
-      _customThemeOverride ?? BoardThemeRegistry.byPreset(_selectedThemePreset);
+  StudioBoardTheme get _theme => _themeController.resolvedBoardTheme();
 
   BoardSnapshotDto? get _snapshot {
     if (widget.initialSnapshot != null) {
@@ -831,6 +1109,49 @@ class _StudioShellState extends State<StudioShell> {
     final bool ok = await _engineController.connect();
     if (ok) {
       _scheduleEngineForCurrentSnapshot();
+    }
+  }
+
+  Future<void> _previewEngineLine(PvLineDto line) async {
+    final GameSessionController? ctrl = _activeController;
+    if (!mounted || ctrl == null || line.uciMoves.isEmpty) return;
+    _stopReplay();
+    final List<PreviewMoveIntentDto> intents = <PreviewMoveIntentDto>[];
+    for (final String uci in line.uciMoves.take(6)) {
+      if (uci.length < 4) break;
+      PieceKindDto? promo;
+      if (uci.length >= 5) {
+        promo = switch (uci[4]) {
+          'q' => PieceKindDto.queen,
+          'r' => PieceKindDto.rook,
+          'b' => PieceKindDto.bishop,
+          'n' => PieceKindDto.knight,
+          _ => null,
+        };
+      }
+      intents.add(
+        PreviewMoveIntentDto(
+          from: uci.substring(0, 2),
+          to: uci.substring(2, 4),
+          promotion: promo,
+        ),
+      );
+    }
+    if (intents.isEmpty) return;
+    try {
+      await ctrl.enterPreview(intents);
+      if (mounted) {
+        setState(() {
+          _actionFeedback = null;
+          _isPeekingBefore = false;
+        });
+      }
+    } on BridgeException catch (e) {
+      if (mounted) {
+        setState(() {
+          _actionFeedback = e.message;
+        });
+      }
     }
   }
 
@@ -961,8 +1282,23 @@ class _StudioShellState extends State<StudioShell> {
   }
 
   void _toggleVisualClarity() {
+    final bool next = !_visualClarityMode;
     setState(() {
-      _visualClarityMode = !_visualClarityMode;
+      _visualClarityMode = next;
+      if (next) {
+        _fullscreenBoardMode = false;
+      }
+    });
+    unawaited(_themeController.setVisualClarityMode(next));
+  }
+
+  void _toggleFullscreenBoard() {
+    setState(() {
+      _fullscreenBoardMode = !_fullscreenBoardMode;
+      if (_fullscreenBoardMode && _visualClarityMode) {
+        _visualClarityMode = false;
+        unawaited(_themeController.setVisualClarityMode(false));
+      }
     });
   }
 
@@ -971,6 +1307,10 @@ class _StudioShellState extends State<StudioShell> {
     if (_quickMoveFocusNode.hasFocus) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.keyV) {
       _toggleVisualClarity();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyF) {
+      _toggleFullscreenBoard();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -995,22 +1335,84 @@ class _StudioShellState extends State<StudioShell> {
         onKeyEvent: _handleShellKeyEvent,
         child: Scaffold(
           backgroundColor: theme.workspaceBackground,
-          appBar: _visualClarityMode
+          appBar: (_visualClarityMode || _fullscreenBoardMode)
               ? null
               : AppBar(
                   backgroundColor: theme.panelSurface,
                   foregroundColor: theme.panelText,
                   elevation: 0,
-                  title: const Text('Chess Mastery Studio'),
+                  title: const Text(
+                    'Chess Mastery Studio',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   actions: <Widget>[
                     IconButton(
+                      key: const ValueKey<String>(
+                        'open_workspace_hub_appbar_button',
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
+                      tooltip: 'Workspace Hub — All Studios',
+                      onPressed: _openWorkspaceHub,
+                      icon: Icon(
+                        Icons.grid_view_rounded,
+                        color: _showingWorkspaceHub
+                            ? theme.previewBorder
+                            : theme.panelText,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>(
+                        'open_engine_manager_appbar_button',
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
+                      tooltip: _engineController.isAvailable
+                          ? 'Engine Online — Open Engine Manager'
+                          : 'Engine Offline — Configure Stockfish',
+                      onPressed: _openEngineManager,
+                      icon: Icon(
+                        Icons.memory_rounded,
+                        color: _engineController.isAvailable
+                            ? Colors.greenAccent
+                            : theme.panelText,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>('fullscreen_board_toggle'),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
+                      tooltip: 'Fullscreen Board (F)',
+                      onPressed: _toggleFullscreenBoard,
+                      icon: const Icon(Icons.fullscreen_rounded),
+                    ),
+                    IconButton(
                       key: const ValueKey<String>('visual_clarity_toggle'),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
                       tooltip: 'Visual Clarity Mode (V)',
                       onPressed: _toggleVisualClarity,
                       icon: const Icon(Icons.visibility_off_outlined),
                     ),
                     IconButton(
                       key: const ValueKey<String>('flip_board_button'),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
                       tooltip: _flipped
                           ? 'Show White at bottom'
                           : 'Flip board (Black at bottom)',
@@ -1106,6 +1508,10 @@ class _StudioShellState extends State<StudioShell> {
       return _buildVisualClarityLayout(constraints, theme, snapshot);
     }
 
+    if (_fullscreenBoardMode) {
+      return _buildFullscreenBoardLayout(constraints, theme, snapshot);
+    }
+
     switch (breakpoint) {
       case StudioBreakpoint.mobile:
         return _buildMobileLayout(constraints, theme, snapshot);
@@ -1147,6 +1553,9 @@ class _StudioShellState extends State<StudioShell> {
             button: true,
             child: FilledButton.tonalIcon(
               key: const ValueKey<String>('exit_visual_clarity_button'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(44, 44),
+              ),
               onPressed: _toggleVisualClarity,
               icon: const Icon(Icons.visibility_outlined, size: 18),
               label: const Text('Clarity (V)'),
@@ -1154,6 +1563,109 @@ class _StudioShellState extends State<StudioShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildFullscreenBoardLayout(
+    BoxConstraints constraints,
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+  ) {
+    final PlayModeController? play = _playController;
+    final bool showClock =
+        play != null && play.isPlayingGame && play.clock.isTimed;
+    return Padding(
+      key: const ValueKey<String>('studio_fullscreen_board_view'),
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        children: <Widget>[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  _fullscreenBoardMode ? 'Fullscreen Board' : '',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.panelText,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                children: <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('fullscreen_flip_button'),
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    tooltip: 'Flip Board',
+                    onPressed: () => setState(() => _flipped = !_flipped),
+                    icon: Icon(Icons.swap_vert_rounded, color: theme.panelText),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey<String>('exit_fullscreen_board_button'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                    ),
+                    onPressed: _toggleFullscreenBoard,
+                    icon: const Icon(Icons.fullscreen_exit_rounded, size: 18),
+                    label: const Text('Exit (F)'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (showClock) ...<Widget>[
+            const SizedBox(height: 4),
+            SizedBox(
+              width: math.max(0.0, math.min(constraints.maxWidth - 20.0, 720.0)),
+              child: PlayClockBar(
+                clock: play.clock,
+                humanColor: play.humanColor,
+                theme: theme,
+              ),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints inner) {
+                const double evalReserve = 36.0;
+                final double boardExtent = math.max(
+                  0.0,
+                  math.min(inner.maxWidth - evalReserve, inner.maxHeight),
+                );
+                return Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: <Widget>[
+                      SizedBox(
+                        height: boardExtent,
+                        child: EvalBarWidget(
+                          evaluation: _engineController.latestEvaluation,
+                          status: _engineController.status,
+                          theme: theme,
+                          flipped: _flipped,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox.square(
+                        dimension: boardExtent,
+                        child: _buildBoard(theme, snapshot),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1167,40 +1679,253 @@ class _StudioShellState extends State<StudioShell> {
         play != null &&
         play.isPlayingGame &&
         play.clock.isTimed;
-    final double boardExtent = math.max(
-      180.0,
-      math.min(constraints.maxWidth - 24, constraints.maxHeight * 0.52),
+    final GameSessionController? controller = _activeController;
+    final bool hasSession = controller != null && controller.isInitialized;
+    final bool isLandscapeOrientation =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final bool isLandscapeShort =
+        (isLandscapeOrientation || constraints.maxHeight < 360.0) &&
+        constraints.maxHeight < 460.0 &&
+        constraints.maxWidth > constraints.maxHeight;
+
+    if (isLandscapeShort) {
+      final double landscapeBoard = math.max(
+        112.0,
+        math.min(
+          constraints.maxHeight - (showClock ? 92.0 : 44.0),
+          constraints.maxWidth * 0.44,
+        ),
+      );
+      return Padding(
+        key: const ValueKey<String>('studio_layout_mobile'),
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (showClock) ...<Widget>[
+                  SizedBox(
+                    width: landscapeBoard + 34,
+                    child: PlayClockBar(
+                      clock: play.clock,
+                      humanColor: play.humanColor,
+                      theme: theme,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    SizedBox(
+                      height: landscapeBoard,
+                      child: EvalBarWidget(
+                        evaluation: _engineController.latestEvaluation,
+                        status: _engineController.status,
+                        theme: theme,
+                        flipped: _flipped,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox.square(
+                      key: const ValueKey<String>('mobile_pinned_board_box'),
+                      dimension: landscapeBoard,
+                      child: _buildBoard(theme, snapshot),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _buildMobileScrollableWorkspace(
+                theme,
+                snapshot,
+                hasSession,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final double headerChrome = showClock ? 128.0 : 80.0;
+    const double minWorkspaceReserve = 190.0;
+    final double availableForBoard = math.max(
+      112.0,
+      constraints.maxHeight - headerChrome - minWorkspaceReserve,
     );
-    return SingleChildScrollView(
+    final double maxBoardExtent = math.min(
+      constraints.maxWidth - 24.0,
+      availableForBoard,
+    );
+    final double minBoardExtent = math.min(132.0, maxBoardExtent);
+    final double compactCeiling = math.min(maxBoardExtent, 180.0);
+    final double boardExtent = _mobileBoardCompact
+        ? compactCeiling.clamp(minBoardExtent, maxBoardExtent)
+        : (constraints.maxHeight * _mobileBoardFraction).clamp(
+            minBoardExtent,
+            maxBoardExtent,
+          );
+
+    return Column(
       key: const ValueKey<String>('studio_layout_mobile'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (showClock) ...<Widget>[
+                PlayClockBar(
+                  clock: play.clock,
+                  humanColor: play.humanColor,
+                  theme: theme,
+                ),
+                const SizedBox(height: 6),
+              ],
+              EvalBarWidget(
+                evaluation: _engineController.latestEvaluation,
+                status: _engineController.status,
+                theme: theme,
+                flipped: _flipped,
+                horizontal: true,
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: SizedBox.square(
+                  key: const ValueKey<String>('mobile_pinned_board_box'),
+                  dimension: boardExtent,
+                  child: _buildBoard(theme, snapshot),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: GestureDetector(
+                      key: const ValueKey<String>('mobile_board_resize_handle'),
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragUpdate: (DragUpdateDetails details) {
+                        if (constraints.maxHeight <= 0) return;
+                        setState(() {
+                          _mobileBoardCompact = false;
+                          _mobileBoardFraction =
+                              (_mobileBoardFraction +
+                                      (details.delta.dy / constraints.maxHeight))
+                                  .clamp(0.24, 0.56);
+                        });
+                      },
+                      child: Container(
+                        height: 44,
+                        alignment: Alignment.center,
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: theme.panelText.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey<String>('mobile_board_compact_toggle'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _mobileBoardCompact = !_mobileBoardCompact;
+                      });
+                    },
+                    icon: Icon(
+                      _mobileBoardCompact
+                          ? Icons.open_in_full_rounded
+                          : Icons.close_fullscreen_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _mobileBoardCompact ? 'Expand' : 'Compact',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+            child: _buildMobileScrollableWorkspace(
+              theme,
+              snapshot,
+              hasSession,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTrackedScrollBox({
+    required String scrollKey,
+    required Widget child,
+  }) {
+    return _WorkspaceScrollBox(
+      key: ValueKey<String>('tracked_scroll_$scrollKey'),
+      initialOffset: _workspaceScrollOffsets[scrollKey] ?? 0.0,
+      onOffsetChanged: (double offset) {
+        _workspaceScrollOffsets[scrollKey] = offset;
+      },
+      child: child,
+    );
+  }
+
+  Widget _buildMobileScrollableWorkspace(
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+    bool hasSession,
+  ) {
+    final List<Widget> tabButtons = _buildInspectorTabButtons(hasSession);
+    return Container(
+      key: const ValueKey<String>('mobile_workspace_container'),
       padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.panelSurface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.previewBorder.withValues(alpha: 0.35)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (showClock) ...<Widget>[
-            PlayClockBar(
-              clock: play.clock,
-              humanColor: play.humanColor,
-              theme: theme,
-            ),
-            const SizedBox(height: 8),
-          ],
-          EvalBarWidget(
-            evaluation: _engineController.latestEvaluation,
-            status: _engineController.status,
-            theme: theme,
-            flipped: _flipped,
-            horizontal: true,
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: SizedBox.square(
-              dimension: boardExtent,
-              child: _buildBoard(theme, snapshot),
+          SingleChildScrollView(
+            key: const ValueKey<String>('mobile_pinned_tab_strip'),
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: <Widget>[
+                for (int i = 0; i < tabButtons.length; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(width: 8),
+                  tabButtons[i],
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 12),
-          _buildSideInspectorPanel(theme, snapshot),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _buildTrackedScrollBox(
+              scrollKey: 'mobile_${_activeWorkspaceViewKey()}',
+              child: _buildInspectorActiveContent(theme, snapshot),
+            ),
+          ),
         ],
       ),
     );
@@ -1216,11 +1941,12 @@ class _StudioShellState extends State<StudioShell> {
         play != null &&
         play.isPlayingGame &&
         play.clock.isTimed;
+    final double tabletRatio = constraints.maxWidth >= 720.0 ? 0.48 : 0.44;
     final double boardExtent = math.max(
       220.0,
       math.min(
         constraints.maxHeight - (showClock ? 84 : 32),
-        constraints.maxWidth * 0.44,
+        constraints.maxWidth * tabletRatio,
       ),
     );
     return Padding(
@@ -1234,7 +1960,7 @@ class _StudioShellState extends State<StudioShell> {
             children: <Widget>[
               if (showClock) ...<Widget>[
                 SizedBox(
-                  width: boardExtent + 28,
+                  width: boardExtent + 36,
                   child: PlayClockBar(
                     clock: play.clock,
                     humanColor: play.humanColor,
@@ -1267,7 +1993,8 @@ class _StudioShellState extends State<StudioShell> {
           ),
           const SizedBox(width: 16),
           Expanded(
-            child: SingleChildScrollView(
+            child: _buildTrackedScrollBox(
+              scrollKey: 'tablet_${_activeWorkspaceViewKey()}',
               child: _buildSideInspectorPanel(theme, snapshot),
             ),
           ),
@@ -1286,11 +2013,12 @@ class _StudioShellState extends State<StudioShell> {
         play != null &&
         play.isPlayingGame &&
         play.clock.isTimed;
+    final double panelWidth = constraints.maxWidth >= 1200.0 ? 410.0 : 360.0;
     final double boardExtent = math.max(
       280.0,
       math.min(
         constraints.maxHeight - (showClock ? 92 : 40),
-        constraints.maxWidth - 472,
+        constraints.maxWidth - panelWidth - 112.0,
       ),
     );
     return Padding(
@@ -1306,7 +2034,7 @@ class _StudioShellState extends State<StudioShell> {
                 children: <Widget>[
                   if (showClock) ...<Widget>[
                     SizedBox(
-                      width: boardExtent + 28,
+                      width: boardExtent + 38,
                       child: PlayClockBar(
                         clock: play.clock,
                         humanColor: play.humanColor,
@@ -1341,8 +2069,9 @@ class _StudioShellState extends State<StudioShell> {
           ),
           const SizedBox(width: 24),
           SizedBox(
-            width: 360,
-            child: SingleChildScrollView(
+            width: panelWidth,
+            child: _buildTrackedScrollBox(
+              scrollKey: 'desktop_${_activeWorkspaceViewKey()}',
               child: _buildSideInspectorPanel(theme, snapshot),
             ),
           ),
@@ -1382,24 +2111,61 @@ class _StudioShellState extends State<StudioShell> {
     bool showArrows = true,
     bool showHeatmap = true,
   }) {
+    if (_showingVideoStudio) {
+      final VideoExportController video = _ensureVideoController();
+      final spec = video.currentPreviewSpec;
+      final List<BoardArrowSpec> videoArrows = <BoardArrowSpec>[
+        if (showArrows &&
+            video.includeArrows &&
+            spec?.arrowFrom != null &&
+            spec?.arrowTo != null)
+          BoardArrowSpec(
+            from: spec!.arrowFrom!,
+            to: spec.arrowTo!,
+            layer: BoardArrowLayer.instructional,
+            label: spec.san,
+          ),
+      ];
+      return ChessBoardView(
+        snapshot: video.previewSnapshot ?? snapshot,
+        theme: theme,
+        flipped: video.flipped,
+        pieceStyle: _pieceStyle,
+        coordinateMode: _coordinateMode,
+        arrows: videoArrows,
+        lastMoveFrom: spec?.fromSquare,
+        lastMoveTo: spec?.toSquare,
+        blindfoldHidePieces: _blindfoldHidePieces,
+        animationSpeed: _animationSpeed,
+        isPreviewMode: true,
+        focusNode: _boardFocusNode,
+      );
+    }
+
     if (_showingMasterGames) {
       final MasterGamesController mg = _ensureMasterGamesController();
-      final MasterGameMoveStepDto? step = mg.currentStep;
-      final String? uci = step?.moveUci;
-      final String? fromSq = (uci != null && uci.length >= 4) ? uci.substring(0, 2) : null;
-      final String? toSq = (uci != null && uci.length >= 4) ? uci.substring(2, 4) : null;
+      final String? uci = mg.activeLastMoveUci;
+      final String? fromSq =
+          (uci != null && uci.length >= 4) ? uci.substring(0, 2) : null;
+      final String? toSq =
+          (uci != null && uci.length >= 4) ? uci.substring(2, 4) : null;
       return ChessBoardView(
         snapshot: mg.boardSnapshot ?? snapshot,
         theme: theme,
         flipped: _flipped,
         pieceStyle: _pieceStyle,
         coordinateMode: _coordinateMode,
+        allLegalMoves:
+            mg.canMakeBoardMove ? mg.legalMoves : const <LegalMoveDto>[],
+        arrows: showArrows ? mg.boardArrows : const <BoardArrowSpec>[],
+        transition: mg.currentTransition,
         lastMoveFrom: fromSq,
         lastMoveTo: toSq,
         blindfoldHidePieces: _blindfoldHidePieces,
         animationSpeed: _animationSpeed,
-        isPreviewMode: true,
+        isPreviewMode: mg.isWhatIfActive,
         focusNode: _boardFocusNode,
+        onMoveIntent: mg.canMakeBoardMove ? mg.handleBoardMove : null,
       );
     }
 
@@ -1532,6 +2298,93 @@ class _StudioShellState extends State<StudioShell> {
     );
   }
 
+  List<Widget> _buildInspectorTabButtons(bool hasSession) {
+    return <Widget>[
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_controls'),
+        label: const Text('Board'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.controls,
+        onSelected: (_) => setState(() {
+          _clearOverlays();
+          _activeTab = _StudioPanelTab.controls;
+        }),
+      ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_analysis'),
+        label: const Text('Analysis'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.analysis,
+        onSelected: (_) => setState(() {
+          _clearOverlays();
+          _activeTab = _StudioPanelTab.analysis;
+        }),
+      ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_xray'),
+        label: const Text('X-Ray'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.xray,
+        onSelected: (_) {
+          setState(() {
+            _clearOverlays();
+            _activeTab = _StudioPanelTab.xray;
+          });
+          _refreshXrayForSnapshot();
+        },
+      ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_coach'),
+        label: const Text('Coach'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
+        onSelected: (_) => setState(() {
+          _clearOverlays();
+          _activeTab = _StudioPanelTab.coach;
+        }),
+      ),
+      if (_playController != null)
+        ChoiceChip(
+          key: const ValueKey<String>('inspector_tab_play'),
+          label: const Text('Play'),
+          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
+          onSelected: (_) => setState(() {
+            _clearOverlays();
+            _activeTab = _StudioPanelTab.play;
+          }),
+        ),
+      if (hasSession)
+        ChoiceChip(
+          key: const ValueKey<String>('inspector_tab_tree'),
+          label: const Text('Tree'),
+          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.tree,
+          onSelected: (_) {
+            setState(() {
+              _clearOverlays();
+              _activeTab = _StudioPanelTab.tree;
+            });
+            _refreshXrayForSnapshot();
+            _refreshComparisonForSnapshot();
+          },
+        ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_learn'),
+        label: const Text('Learn'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
+        onSelected: (_) {
+          setState(() {
+            _clearOverlays();
+            _activeTab = _StudioPanelTab.learn;
+          });
+          _ensureCurriculumLoaded();
+        },
+      ),
+      if (hasSession)
+        OutlinedButton.icon(
+          key: const ValueKey<String>('open_position_editor_button'),
+          onPressed: _openPositionEditor,
+          icon: const Icon(Icons.edit_location_alt_outlined, size: 16),
+          label: const Text('Edit'),
+        ),
+    ];
+  }
+
   Widget _buildSideInspectorPanel(
     StudioBoardTheme theme,
     BoardSnapshotDto snapshot,
@@ -1552,100 +2405,40 @@ class _StudioShellState extends State<StudioShell> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: <Widget>[
-              ChoiceChip(
-                key: const ValueKey<String>('inspector_tab_controls'),
-                label: const Text('Board'),
-                selected:
-                    !_hasOverlayOpen && _activeTab == _StudioPanelTab.controls,
-                onSelected: (_) => setState(() {
-                  _clearOverlays();
-                  _activeTab = _StudioPanelTab.controls;
-                }),
-              ),
-              ChoiceChip(
-                key: const ValueKey<String>('inspector_tab_analysis'),
-                label: const Text('Analysis'),
-                selected:
-                    !_hasOverlayOpen && _activeTab == _StudioPanelTab.analysis,
-                onSelected: (_) => setState(() {
-                  _clearOverlays();
-                  _activeTab = _StudioPanelTab.analysis;
-                }),
-              ),
-              ChoiceChip(
-                key: const ValueKey<String>('inspector_tab_xray'),
-                label: const Text('X-Ray'),
-                selected:
-                    !_hasOverlayOpen && _activeTab == _StudioPanelTab.xray,
-                onSelected: (_) {
-                  setState(() {
-                    _clearOverlays();
-                    _activeTab = _StudioPanelTab.xray;
-                  });
-                  _refreshXrayForSnapshot();
-                },
-              ),
-              ChoiceChip(
-                key: const ValueKey<String>('inspector_tab_coach'),
-                label: const Text('Coach'),
-                selected:
-                    !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
-                onSelected: (_) => setState(() {
-                  _clearOverlays();
-                  _activeTab = _StudioPanelTab.coach;
-                }),
-              ),
-              if (_playController != null)
-                ChoiceChip(
-                  key: const ValueKey<String>('inspector_tab_play'),
-                  label: const Text('Play'),
-                  selected:
-                      !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
-                  onSelected: (_) => setState(() {
-                    _clearOverlays();
-                    _activeTab = _StudioPanelTab.play;
-                  }),
-                ),
-              if (hasSession)
-                ChoiceChip(
-                  key: const ValueKey<String>('inspector_tab_tree'),
-                  label: const Text('Tree'),
-                  selected:
-                      !_hasOverlayOpen && _activeTab == _StudioPanelTab.tree,
-                  onSelected: (_) {
-                    setState(() {
-                      _clearOverlays();
-                      _activeTab = _StudioPanelTab.tree;
-                    });
-                    _refreshXrayForSnapshot();
-                    _refreshComparisonForSnapshot();
-                  },
-                ),
-              ChoiceChip(
-                key: const ValueKey<String>('inspector_tab_learn'),
-                label: const Text('Learn'),
-                selected:
-                    !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
-                onSelected: (_) {
-                  setState(() {
-                    _clearOverlays();
-                    _activeTab = _StudioPanelTab.learn;
-                  });
-                  _ensureCurriculumLoaded();
-                },
-              ),
-              if (hasSession)
-                OutlinedButton.icon(
-                  key: const ValueKey<String>('open_position_editor_button'),
-                  onPressed: _openPositionEditor,
-                  icon: const Icon(Icons.edit_location_alt_outlined, size: 16),
-                  label: const Text('Edit'),
-                ),
-            ],
+            children: _buildInspectorTabButtons(hasSession),
           ),
           const SizedBox(height: 12),
-          if (_showingPerformance3d)
+          _buildInspectorActiveContent(theme, snapshot),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInspectorActiveContent(
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+  ) {
+    final GameSessionController? controller = _activeController;
+    final bool hasSession = controller != null && controller.isInitialized;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (_showingWorkspaceHub)
+          _buildWorkspaceHubPanel(theme, showCloseHeader: true)
+        else if (_showingOnboarding)
+          _buildOnboardingWizardWidget(theme)
+        else if (_showingEngineManager)
+            EngineManagerPanel(
+              controller: _engineController,
+              theme: theme,
+              onClose: () => setState(() => _showingEngineManager = false),
+              onConnectedChanged: (bool connected) {
+                if (connected) {
+                  _scheduleEngineForCurrentSnapshot();
+                }
+              },
+            )
+          else if (_showingPerformance3d)
             Performance3dPanel(
               monitor: _ensureFrameMonitor(),
               bridge: _resolveBridge(),
@@ -1659,11 +2452,17 @@ class _StudioShellState extends State<StudioShell> {
           else if (_showingThemeStudio)
             ThemeStudioPanel(
               activeTheme: theme,
+              appThemeMode: _themeController.appThemeMode,
+              onAppThemeModeChanged: (AppThemeMode mode) {
+                unawaited(_themeController.setAppThemeMode(mode));
+              },
               onApplyCustomTheme: (StudioBoardTheme custom) {
-                setState(() => _customThemeOverride = custom);
+                unawaited(_themeController.setCustomThemeOverride(custom));
+                setState(() {});
               },
               onResetPreset: () {
-                setState(() => _customThemeOverride = null);
+                unawaited(_themeController.resetCustomTheme());
+                setState(() {});
               },
               onClose: () => setState(() => _showingThemeStudio = false),
             )
@@ -1672,6 +2471,16 @@ class _StudioShellState extends State<StudioShell> {
               controller: _ensureStorageController(),
               theme: theme,
               onClose: () => setState(() => _showingStorageSync = false),
+            )
+          else if (_showingVideoStudio)
+            GameToVideoStudioPanel(
+              controller: _ensureVideoController(),
+              theme: theme,
+              sessionController: controller,
+              onClose: () {
+                _ensureVideoController().pausePreviewPlayback();
+                setState(() => _showingVideoStudio = false);
+              },
             )
           else if (_showingAdaptiveDashboard)
             AdaptiveAnalyticsPanel(
@@ -1717,13 +2526,35 @@ class _StudioShellState extends State<StudioShell> {
                         });
                       }
                     },
+              onImportToRepertoire: (String name, String pgn) async {
+                final OpeningRepertoireController rep =
+                    _ensureRepertoireController();
+                await rep.ensureLoaded();
+                await rep.importFromPgn(
+                  name: name,
+                  side: RepertoireSideDto.white,
+                  pgn: pgn,
+                );
+                if (mounted) {
+                  setState(() {
+                    _clearOverlays();
+                    _showingOpeningRepertoire = true;
+                  });
+                }
+              },
+              onExportOpeningToFsrs: _exportPrepOpeningToFsrs,
+              onExportAllOpeningsToFsrs: _exportAllPrepOpeningsToFsrs,
               onClose: () => setState(() => _showingPrepNotebook = false),
             )
           else if (_showingMasterGames)
             MasterGamesPanel(
               controller: _ensureMasterGamesController(),
               theme: theme,
-              onClose: () => setState(() => _showingMasterGames = false),
+              onClose: () {
+                _ownedMasterGamesController?.stopAutoPlay(notify: false);
+                widget.masterGamesController?.stopAutoPlay(notify: false);
+                setState(() => _showingMasterGames = false);
+              },
               onLoadedIntoSession: () => setState(() {
                 _showingMasterGames = false;
                 _activeTab = _StudioPanelTab.tree;
@@ -1752,6 +2583,8 @@ class _StudioShellState extends State<StudioShell> {
               engineController: _engineController,
               theme: theme,
               onConnectRequested: _connectEngine,
+              onOpenEngineManager: _openEngineManager,
+              onPreviewLine: _previewEngineLine,
             )
           else if (_activeTab == _StudioPanelTab.xray)
             XRayPanelWidget(
@@ -1789,6 +2622,7 @@ class _StudioShellState extends State<StudioShell> {
               snapshot: snapshot,
               theme: theme,
               onOpenReview: _openPostGameReview,
+              onOpenEngineManager: _openEngineManager,
             )
           else if (_activeTab == _StudioPanelTab.tree && controller != null)
             VariationTreePanelWidget(
@@ -1817,6 +2651,7 @@ class _StudioShellState extends State<StudioShell> {
               modules: _curriculumModules,
               theme: theme,
               bridge: _activeBridge,
+              database: widget.database,
               isLoading: _curriculumLoading,
               loadError: _curriculumError,
               onRetryLoad: () => _ensureCurriculumLoaded(force: true),
@@ -1829,7 +2664,31 @@ class _StudioShellState extends State<StudioShell> {
           else
             _buildAppearanceControls(theme, snapshot, hasSession),
         ],
-      ),
+      );
+  }
+
+  Widget _buildOnboardingWizardWidget(StudioBoardTheme theme) {
+    return OnboardingWizardCard(
+      theme: theme,
+      initialSkillLevel: _onboardingSkillLevel,
+      appThemeMode: _themeController.appThemeMode,
+      boardPreset: _themeController.boardPreset,
+      soundPreset: _soundService.preset,
+      onAppThemeModeChanged: (AppThemeMode mode) {
+        unawaited(_themeController.setAppThemeMode(mode));
+      },
+      onBoardPresetChanged: (BoardThemePreset preset) {
+        unawaited(_themeController.setBoardPreset(preset));
+      },
+      onSoundPresetChanged: (SoundThemePreset sound) {
+        unawaited(_themeController.setSoundTheme(sound));
+      },
+      onComplete: (OnboardingSkillLevel skill, {required bool launchTrack}) {
+        unawaited(_completeOnboarding(skill, launchTrack: launchTrack));
+      },
+      onDismiss: (OnboardingSkillLevel skill) {
+        unawaited(_completeOnboarding(skill, launchTrack: false));
+      },
     );
   }
 
@@ -1851,6 +2710,10 @@ class _StudioShellState extends State<StudioShell> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (_showingOnboardingBanner) ...<Widget>[
+          _buildOnboardingWizardWidget(theme),
+          const SizedBox(height: 12),
+        ],
         Text(
           'Board & Accessibility Controls',
           style: TextStyle(
@@ -1933,6 +2796,42 @@ class _StudioShellState extends State<StudioShell> {
         ],
         const SizedBox(height: 16),
         Text(
+          'App Appearance Mode',
+          style: TextStyle(
+            color: theme.panelText,
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: AppThemeMode.values.map((AppThemeMode mode) {
+            final bool selected = mode == _themeController.appThemeMode;
+            return ChoiceChip(
+              key: ValueKey<String>('app_theme_mode_${mode.name}'),
+              label: Text(mode.label),
+              selected: selected,
+              selectedColor: theme.previewBorder.withValues(alpha: 0.25),
+              labelStyle: TextStyle(
+                color: theme.panelText,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+              backgroundColor: theme.workspaceBackground,
+              side: BorderSide(
+                color: selected
+                    ? theme.previewBorder
+                    : theme.panelText.withValues(alpha: 0.25),
+              ),
+              onSelected: (_) {
+                unawaited(_themeController.setAppThemeMode(mode));
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        Text(
           'Board Theme',
           style: TextStyle(
             color: theme.panelText,
@@ -1964,8 +2863,8 @@ class _StudioShellState extends State<StudioShell> {
               onSelected: (_) {
                 setState(() {
                   _selectedThemePreset = candidate.preset;
-                  _customThemeOverride = null;
                 });
+                unawaited(_themeController.setBoardPreset(candidate.preset));
               },
             );
           }).toList(),
@@ -2001,6 +2900,7 @@ class _StudioShellState extends State<StudioShell> {
                 setState(() {
                   _pieceStyle = style;
                 });
+                unawaited(_themeController.setPieceStyle(style));
               },
             );
           }).toList(),
@@ -2043,6 +2943,7 @@ class _StudioShellState extends State<StudioShell> {
                 setState(() {
                   _coordinateMode = mode;
                 });
+                unawaited(_themeController.setCoordinateMode(mode));
               },
             );
           }).toList(),
@@ -2080,6 +2981,7 @@ class _StudioShellState extends State<StudioShell> {
                 setState(() {
                   _animationSpeed = preset;
                 });
+                unawaited(_themeController.setAnimationSpeed(preset));
               },
             );
           }).toList(),
@@ -2111,7 +3013,10 @@ class _StudioShellState extends State<StudioShell> {
                     ? theme.previewBorder
                     : theme.panelText.withValues(alpha: 0.25),
               ),
-              onSelected: (_) => _soundService.setPreset(preset),
+              onSelected: (_) {
+                _soundService.setPreset(preset);
+                unawaited(_themeController.setSoundTheme(preset));
+              },
             );
           }).toList(),
         ),
@@ -2122,6 +3027,9 @@ class _StudioShellState extends State<StudioShell> {
           children: <Widget>[
             OutlinedButton.icon(
               key: const ValueKey<String>('orientation_toggle_button'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+              ),
               onPressed: () {
                 setState(() {
                   _flipped = !_flipped;
@@ -2131,61 +3039,27 @@ class _StudioShellState extends State<StudioShell> {
               label: Text(_flipped ? 'Black at Bottom' : 'White at Bottom'),
             ),
             OutlinedButton.icon(
+              key: const ValueKey<String>('panel_fullscreen_toggle_button'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+              ),
+              onPressed: _toggleFullscreenBoard,
+              icon: const Icon(Icons.fullscreen_rounded, size: 18),
+              label: const Text('Fullscreen (F)'),
+            ),
+            OutlinedButton.icon(
               key: const ValueKey<String>('panel_clarity_toggle_button'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 44),
+              ),
               onPressed: _toggleVisualClarity,
               icon: const Icon(Icons.visibility_off_outlined, size: 18),
               label: const Text('Clarity (V)'),
             ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_labs_button'),
-              onPressed: _openVisualizationLabs,
-              icon: const Icon(Icons.psychology_alt_outlined, size: 18),
-              label: const Text('Visualization & Blindfold Labs'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_repertoires_button'),
-              onPressed: _openOpeningRepertoire,
-              icon: const Icon(Icons.account_tree_outlined, size: 18),
-              label: const Text('Opening Repertoire'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_master_games_button'),
-              onPressed: _openMasterGames,
-              icon: const Icon(Icons.menu_book_outlined, size: 18),
-              label: const Text('Master Games & Tablebase'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_prep_notebook_button'),
-              onPressed: _openPrepNotebook,
-              icon: const Icon(Icons.edit_note_outlined, size: 18),
-              label: const Text('Prep Studio & Notebook'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_adaptive_dashboard_button'),
-              onPressed: _openAdaptiveDashboard,
-              icon: const Icon(Icons.insights_outlined, size: 18),
-              label: const Text('Adaptive Queue & Analytics'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_storage_sync_button'),
-              onPressed: _openStorageSync,
-              icon: const Icon(Icons.storage_outlined, size: 18),
-              label: const Text('Offline SQLite & Sync'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_theme_studio_button'),
-              onPressed: _openThemeStudio,
-              icon: const Icon(Icons.accessibility_new_outlined, size: 18),
-              label: const Text('Accessibility & Theme Studio'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('open_performance_3d_button'),
-              onPressed: _openPerformance3d,
-              icon: const Icon(Icons.speed_outlined, size: 18),
-              label: const Text('Performance & 3D Board'),
-            ),
           ],
         ),
+        const SizedBox(height: 14),
+        _buildWorkspaceHubPanel(theme, showCloseHeader: false),
         const SizedBox(height: 6),
         SwitchListTile.adaptive(
           key: const ValueKey<String>('blindfold_hide_pieces_toggle'),
@@ -2200,7 +3074,10 @@ class _StudioShellState extends State<StudioShell> {
             ),
           ),
           value: _blindfoldHidePieces,
-          onChanged: (bool v) => setState(() => _blindfoldHidePieces = v),
+          onChanged: (bool v) {
+            setState(() => _blindfoldHidePieces = v);
+            unawaited(_themeController.setBlindfoldHidePieces(v));
+          },
         ),
         const SizedBox(height: 12),
         SelectableText(
@@ -2212,6 +3089,246 @@ class _StudioShellState extends State<StudioShell> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildWorkspaceHubPanel(
+    StudioBoardTheme theme, {
+    required bool showCloseHeader,
+  }) {
+    final List<({String cardKey, String title, List<({String key, IconData icon, String label, VoidCallback onTap})> items})>
+        groups = <({
+          String cardKey,
+          String title,
+          List<({String key, IconData icon, String label, VoidCallback onTap})>
+              items,
+        })>[
+          (
+            cardKey: 'workspace_hub_card_training',
+            title: 'Training & Memory',
+            items: <({
+              String key,
+              IconData icon,
+              String label,
+              VoidCallback onTap,
+            })>[
+              (
+                key: 'open_labs_button',
+                icon: Icons.psychology_alt_outlined,
+                label: 'Visualization & Blindfold Labs',
+                onTap: _openVisualizationLabs,
+              ),
+              (
+                key: 'open_adaptive_dashboard_button',
+                icon: Icons.insights_outlined,
+                label: 'Adaptive Queue & Analytics',
+                onTap: _openAdaptiveDashboard,
+              ),
+              (
+                key: 'open_onboarding_button',
+                icon: Icons.rocket_launch_outlined,
+                label: 'Setup & Onboarding Wizard',
+                onTap: _openOnboarding,
+              ),
+            ],
+          ),
+          (
+            cardKey: 'workspace_hub_card_openings',
+            title: 'Openings & Master Study',
+            items: <({
+              String key,
+              IconData icon,
+              String label,
+              VoidCallback onTap,
+            })>[
+              (
+                key: 'open_repertoires_button',
+                icon: Icons.account_tree_outlined,
+                label: 'Opening Repertoire',
+                onTap: _openOpeningRepertoire,
+              ),
+              (
+                key: 'open_master_games_button',
+                icon: Icons.menu_book_outlined,
+                label: 'Master Games & Tablebase',
+                onTap: _openMasterGames,
+              ),
+              (
+                key: 'open_prep_notebook_button',
+                icon: Icons.edit_note_outlined,
+                label: 'Prep Studio & Notebook',
+                onTap: _openPrepNotebook,
+              ),
+              (
+                key: 'open_video_studio_button',
+                icon: Icons.movie_creation_outlined,
+                label: 'Game-to-Video Studio',
+                onTap: _openVideoStudio,
+              ),
+            ],
+          ),
+          (
+            cardKey: 'workspace_hub_card_system',
+            title: 'Engine, Sync & Display',
+            items: <({
+              String key,
+              IconData icon,
+              String label,
+              VoidCallback onTap,
+            })>[
+              (
+                key: 'open_engine_manager_button',
+                icon: Icons.memory_rounded,
+                label: 'Engine Manager & UCI',
+                onTap: _openEngineManager,
+              ),
+              (
+                key: 'open_theme_studio_button',
+                icon: Icons.accessibility_new_outlined,
+                label: 'Accessibility & Theme Studio',
+                onTap: _openThemeStudio,
+              ),
+              (
+                key: 'open_storage_sync_button',
+                icon: Icons.storage_outlined,
+                label: 'Offline SQLite & Sync',
+                onTap: _openStorageSync,
+              ),
+              (
+                key: 'open_performance_3d_button',
+                icon: Icons.speed_outlined,
+                label: 'Performance & 3D Board',
+                onTap: _openPerformance3d,
+              ),
+            ],
+          ),
+        ];
+
+    return Column(
+      key: showCloseHeader
+          ? const ValueKey<String>('studio_workspace_hub')
+          : const ValueKey<String>('studio_workspace_hub_inline'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (showCloseHeader) ...<Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'Studio Workspace Hub',
+                  style: TextStyle(
+                    color: theme.panelText,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey<String>('workspace_hub_close_button'),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                tooltip: 'Close Workspace Hub',
+                onPressed: () => setState(() => _showingWorkspaceHub = false),
+                icon: Icon(Icons.close_rounded, color: theme.panelText),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        for (final group in groups) ...<Widget>[
+          Container(
+            key: ValueKey<String>(group.cardKey),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.workspaceBackground,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: theme.panelText.withValues(alpha: 0.16),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  group.title,
+                  style: TextStyle(
+                    color: theme.panelText,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: group.items.map((item) {
+                    return OutlinedButton.icon(
+                      key: ValueKey<String>(item.key),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(44, 44),
+                      ),
+                      onPressed: item.onTap,
+                      icon: Icon(item.icon, size: 18),
+                      label: Text(item.label),
+                    );
+                  }).toList(growable: false),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _WorkspaceScrollBox extends StatefulWidget {
+  const _WorkspaceScrollBox({
+    super.key,
+    required this.initialOffset,
+    required this.onOffsetChanged,
+    required this.child,
+  });
+
+  final double initialOffset;
+  final ValueChanged<double> onOffsetChanged;
+  final Widget child;
+
+  @override
+  State<_WorkspaceScrollBox> createState() => _WorkspaceScrollBoxState();
+}
+
+class _WorkspaceScrollBoxState extends State<_WorkspaceScrollBox> {
+  late ScrollController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = ScrollController(
+      initialScrollOffset: widget.initialOffset,
+      keepScrollOffset: false,
+    )..addListener(_handleScroll);
+  }
+
+  void _handleScroll() {
+    if (_controller.hasClients) {
+      widget.onOffsetChanged(_controller.offset);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_handleScroll);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      controller: _controller,
+      primary: false,
+      child: widget.child,
     );
   }
 }

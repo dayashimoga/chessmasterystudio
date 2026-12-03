@@ -126,6 +126,7 @@ class PlayPanelWidget extends StatelessWidget {
     required this.snapshot,
     required this.theme,
     this.onOpenReview,
+    this.onOpenEngineManager,
   });
 
   final PlayModeController playController;
@@ -133,6 +134,7 @@ class PlayPanelWidget extends StatelessWidget {
   final BoardSnapshotDto? snapshot;
   final StudioBoardTheme theme;
   final VoidCallback? onOpenReview;
+  final VoidCallback? onOpenEngineManager;
 
   @override
   Widget build(BuildContext context) {
@@ -187,6 +189,7 @@ class PlayPanelWidget extends StatelessWidget {
             DropdownButtonFormField<OpponentDifficultyPresetDto>(
               key: const ValueKey<String>('play_difficulty_dropdown'),
               initialValue: playController.difficulty,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Opponent Difficulty (UCI_Elo / Skill Level)',
                 isDense: true,
@@ -197,7 +200,11 @@ class PlayPanelWidget extends StatelessWidget {
                     (OpponentDifficultyPresetDto d) =>
                         DropdownMenuItem<OpponentDifficultyPresetDto>(
                           value: d,
-                          child: Text(d.label, style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            d.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                   )
                   .toList(growable: false),
@@ -211,6 +218,7 @@ class PlayPanelWidget extends StatelessWidget {
             DropdownButtonFormField<OpponentPlayingStyleDto>(
               key: const ValueKey<String>('play_style_dropdown'),
               initialValue: playController.style,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Playing Style (Multi-PV Line Filter)',
                 isDense: true,
@@ -221,7 +229,11 @@ class PlayPanelWidget extends StatelessWidget {
                     (OpponentPlayingStyleDto s) =>
                         DropdownMenuItem<OpponentPlayingStyleDto>(
                           value: s,
-                          child: Text(s.label, style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            s.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                   )
                   .toList(growable: false),
@@ -233,6 +245,7 @@ class PlayPanelWidget extends StatelessWidget {
             DropdownButtonFormField<TimeControlPresetDto>(
               key: const ValueKey<String>('play_time_control_dropdown'),
               initialValue: playController.timeControl,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'Time Control',
                 isDense: true,
@@ -243,7 +256,11 @@ class PlayPanelWidget extends StatelessWidget {
                     (TimeControlPresetDto t) =>
                         DropdownMenuItem<TimeControlPresetDto>(
                           value: t,
-                          child: Text(t.label, style: const TextStyle(fontSize: 12)),
+                          child: Text(
+                            t.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                   )
                   .toList(growable: false),
@@ -336,6 +353,19 @@ class PlayPanelWidget extends StatelessWidget {
                 ),
               ),
             ),
+            if (onOpenEngineManager != null) ...<Widget>[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const ValueKey<String>('open_engine_manager_play_button'),
+                onPressed: onOpenEngineManager,
+                icon: const Icon(Icons.memory_rounded, size: 16),
+                label: Text(
+                  engineController.isAvailable
+                      ? 'Engine Manager & Strength'
+                      : 'Configure Stockfish (Engine Manager)',
+                ),
+              ),
+            ],
             if (playController.queuedPreMove != null) ...<Widget>[
               const SizedBox(height: 8),
               Container(

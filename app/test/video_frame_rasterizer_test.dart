@@ -1,0 +1,161 @@
+import 'dart:io';
+
+import 'package:chess_mastery_studio/src/board/board_theme.dart';
+import 'package:chess_mastery_studio/src/bridge/bridge_models.dart';
+import 'package:chess_mastery_studio/src/bridge/studio_bridge.dart';
+import 'package:chess_mastery_studio/src/video/video_frame_rasterizer.dart';
+import 'package:chess_mastery_studio/src/video/video_models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String _resolveNativeLibraryPath() {
+  final List<String> candidates = <String>[
+    if (Platform.isWindows) ...<String>[
+      '../target/release/studio_ffi.dll',
+      '../target/debug/studio_ffi.dll',
+      'target/release/studio_ffi.dll',
+      'target/debug/studio_ffi.dll',
+    ] else if (Platform.isMacOS) ...<String>[
+      '../target/release/libstudio_ffi.dylib',
+      '../target/debug/libstudio_ffi.dylib',
+    ] else ...<String>[
+      '../target/release/libstudio_ffi.so',
+      '../target/debug/libstudio_ffi.so',
+    ],
+  ];
+  for (final String path in candidates) {
+    if (File(path).existsSync()) {
+      return path;
+    }
+  }
+  throw StateError('Compiled studio_ffi shared library not found.');
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late StudioBridge bridge;
+
+  setUpAll(() {
+    bridge = createStudioBridge(nativeLibraryPath: _resolveNativeLibraryPath());
+  });
+
+  group('Subphase 8.1.1 Video Timeline & Bounded-Memory Offscreen Rasterizer', () {
+    test(
+      'builds authoritative FFI timeline for castling, en passant, promotion, checkmate & rejects blank PGN',
+      () async {
+        const String epPromoCastlePgn = '''
+[Event "Complete Special Moves"]
+[White "Morphy, Paul"]
+[Black "Tester"]
+[Result "1-0"]
+
+1. e4 a6 {Opening move} 2. e5 d5 3. exd6 Nf6 4. dxc7 Qd7 5. cxb8=Q e6 6. Nf3 Be7 7. Be2 O-O 8. O-O 1-0
+''';
+        final VideoRenderPlanDto plan = await bridge.buildVideoRenderPlan(
+          const VideoRenderRequestDto(
+            pgn: epPromoCastlePgn,
+            aspect: VideoAspectPresetDto.landscape16x9,
+            resolution: VideoResolutionPresetDto.fullHd1080p,
+            fps: 30,
+            msPerPly: 600,
+            introMs: 300,
+            outroMs: 900,
+          ),
+        );
+
+        expect(plan.width, equals(1920));
+        expect(plan.height, equals(1080));
+        expect(plan.totalPlies, equals(15));
+        expect(plan.frames.length, equals(16));
+        expect(plan.frames[0].san, equals('Start'));
+        expect(plan.frames[2].comment, equals('Opening move'));
+        expect(plan.frames[5].san, equals('exd6'));
+        expect(plan.frames[9].san, equals('cxb8=Q'));
+        expect(plan.frames[15].san, equals('O-O'));
+        expect(plan.frames[11].arrowFrom, equals('g1'));
+        expect(plan.frames[11].arrowTo, equals('f3'));
+
+        final VideoRenderPlanDto matePlan = await bridge.buildVideoRenderPlan(
+          const VideoRenderRequestDto(
+            pgn: '[White "Morphy"]\n[Black "Duke"]\n[Result "1-0"]\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0',
+          ),
+        );
+        expect(matePlan.frames[7].san, equals('Qxf7#'));
+        expect(matePlan.frames[7].checkingKingSquare, equals('e8'));
+
+        final int summedFrames = plan.frames.fold<int>(
+          0,
+          (int sum, VideoPlyFrameSpecDto f) => sum + f.frameCount,
+        );
+        expect(plan.totalFrames, equals(summedFrames));
+
+        await expectLater(
+          () => bridge.buildVideoRenderPlan(
+            const VideoRenderRequestDto(pgn: '   '),
+          ),
+          throwsA(isA<BridgeException>()),
+        );
+      },
+    );
+
+    test(
+      'rasterizes initial + every White & Black ply offscreen into single reusable RGBA buffer (1-frame memory bound)',
+      () async {
+        const String pgn = '''
+[Event "Opera Miniature"]
+[White "Paul Morphy"]
+[Black "Duke Karl"]
+[Result "1-0"]
+
+1. e4 e5 {King pawn symmetry} 2. Nc3 d6 3. Bc4 Bg4 4. Nf3 g6 5. Nxe5 Bxd1 6. Bxf7+ Ke7 7. Nd5# 1-0
+''';
+        for (final VideoAspectPresetDto aspect in VideoAspectPresetDto.values) {
+          final VideoRenderPlanDto plan = await bridge.buildVideoRenderPlan(
+            VideoRenderRequestDto(
+              pgn: pgn,
+              aspect: aspect,
+              resolution: VideoResolutionPresetDto.hd720p,
+              fps: 24,
+              msPerPly: 400,
+              introMs: 250,
+              outroMs: 500,
+            ),
+          );
+
+          final VideoFrameRasterizer rasterizer = VideoFrameRasterizer();
+          final List<int> renderedPlies = <int>[];
+          final List<int> bufferAddresses = <int>[];
+
+          final int count = await rasterizer.streamPlanFrames(
+            plan: plan,
+            theme: BoardThemeRegistry.byPreset(BoardThemePreset.classic),
+            onPlyFrame: (VideoRasterizedFrame frame) async {
+              renderedPlies.add(frame.ply);
+              bufferAddresses.add(identityHashCode(frame.rgbaBytes));
+              expect(frame.width, equals(plan.width));
+              expect(frame.height, equals(plan.height));
+              expect(
+                frame.rgbaBytes.lengthInBytes,
+                equals(plan.width * plan.height * 4),
+              );
+              expect(frame.nonTransparentPixelSampleCount, greaterThan(100));
+            },
+          );
+
+          // 100% 1-ply == 1 authoritative frame parity
+          expect(count, equals(plan.frames.length));
+          expect(
+            renderedPlies,
+            equals(List<int>.generate(plan.frames.length, (int i) => i)),
+          );
+          // Strict bounded memory: allocated strictly ONCE regardless of ply count!
+          expect(rasterizer.totalBufferAllocations, equals(1));
+          expect(
+            rasterizer.peakAllocatedBufferBytes,
+            equals(plan.width * plan.height * 4),
+          );
+          expect(bufferAddresses.toSet().length, equals(1));
+        }
+      },
+    );
+  });
+}

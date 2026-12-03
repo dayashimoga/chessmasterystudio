@@ -30,6 +30,8 @@
 | **`chessground` (Lichess Dart/TS)** | **GPL-3.0** | **REJECTED** | Direct UI dependency would apply GPL-3.0 to the Flutter application. |
 | **`shakmaty` (Rust)** | **GPL-3.0+** | **REJECTED** | Direct Rust dependency would apply GPL-3.0 to `chess_core` and the linked app. |
 | **`python-chess` (Python)** | **GPL-3.0+** | **REJECTED (App) / Dev-Only Warning** | Must not enter production runtime; if ever referenced offline for test-vector generation, keep strictly outside repo dependencies. |
+| **Platform Media Codecs (`MediaCodec`, `AVAssetWriter`, `MediaFoundation`, `WebCodecs`) / `OpenH264`** | OS Platform / **BSD-2-Clause** | **Approved (`ADR-0008`)** | Used in Game-to-Video Studio via OS APIs or optional BSD-2-Clause/MIT muxing with zero GPL contagion. |
+| **Static/Linked GPL `libx264` / `libx265` / GPL FFmpeg** | **GPL-2.0+/GPL-3.0** | **REJECTED** | Never statically or dynamically linked into app/Rust binaries (`ADR-0002`, `ADR-0008`); only external user-supplied CLI pipe fallback allowed out-of-process. |
 
 ---
 

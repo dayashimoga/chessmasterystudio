@@ -155,4 +155,69 @@ void main() {
     expect(pgn.mainlineSan, ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#']);
     expect(controller.pgnMainlineSan, pgn.mainlineSan);
   });
+
+  test('edge cases: uninitialized errors, stale epoch guards, preview stepping, and dispose safety',
+      () async {
+    final fresh = GameSessionController(bridge: bridge);
+    expect(fresh.lastError, isNull);
+    expect(
+      () => fresh.submitMove('e2', 'e4'),
+      throwsA(
+        isA<BridgeException>()
+            .having((e) => e.code, 'code', 'UninitializedSession'),
+      ),
+    );
+    fresh.dispose();
+
+    // Multi-step preview stepping & undoPreviewStep (both non-empty and empty)
+    await controller.stepPreviewMove('e2', 'e4');
+    await controller.stepPreviewMove('e7', 'e5');
+    expect(controller.preview.intents.length, 2);
+    await controller.undoPreviewStep();
+    expect(controller.preview.intents.length, 1);
+    await controller.undoPreviewStep();
+    expect(controller.preview.intents, isEmpty);
+    await controller.undoPreviewStep();
+    expect(controller.preview.intents, isEmpty);
+    controller.exitPreview();
+
+    await controller.submitMove('e2', 'e4');
+    await controller.undo();
+
+    // Refresh variation tree directly
+    final tree = await controller.refreshVariationTree();
+    expect(tree.tree.nodes.length, greaterThanOrEqualTo(2));
+
+    // Stale epochs on undo/redo/jumpToNode/promoteVariation populate lastError cleanly
+    await expectLater(
+      () => controller.undo(expectedEpoch: 999),
+      throwsA(isA<BridgeException>().having((e) => e.code, 'code', 'StaleEpoch')),
+    );
+    expect(controller.lastError?.code, 'StaleEpoch');
+
+    await expectLater(
+      () => controller.redo(expectedEpoch: 999),
+      throwsA(isA<BridgeException>().having((e) => e.code, 'code', 'StaleEpoch')),
+    );
+    expect(controller.lastError?.code, 'StaleEpoch');
+
+    await expectLater(
+      () => controller.jumpToNode(0, expectedEpoch: 999),
+      throwsA(isA<BridgeException>().having((e) => e.code, 'code', 'StaleEpoch')),
+    );
+    expect(controller.lastError?.code, 'StaleEpoch');
+
+    await expectLater(
+      () => controller.promoteVariation(1, expectedEpoch: 999),
+      throwsA(isA<BridgeException>().having((e) => e.code, 'code', 'StaleEpoch')),
+    );
+    expect(controller.lastError?.code, 'StaleEpoch');
+
+    // Disposing controller cleanly ignores post-dispose async notification safely
+    final ephemeral = GameSessionController(bridge: bridge);
+    await ephemeral.initialize();
+    final Future<CommittedTransitionDto> pending = ephemeral.submitMove('e2', 'e4');
+    ephemeral.dispose();
+    await pending;
+  });
 }

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../bridge/studio_bridge.dart';
 import '../review/review_models.dart';
 import '../state/game_session_controller.dart';
+import '../storage/studio_database.dart';
 import 'adaptive_models.dart';
 
 /// Authored training position linked to an FSRS card for instant board launch.
@@ -15,6 +16,27 @@ class AdaptiveStudyCardSpec {
     required this.phase,
     required this.motif,
   });
+
+  factory AdaptiveStudyCardSpec.fromJson(Map<String, dynamic> json) {
+    return AdaptiveStudyCardSpec(
+      cardId: json['card_id'] as String,
+      title: json['title'] as String,
+      prompt: json['prompt'] as String,
+      fen: json['fen'] as String,
+      phase: GamePhaseBucketDto.tryParse(json['phase'] as String?) ??
+          GamePhaseBucketDto.middlegame,
+      motif: json['motif'] as String? ?? 'general',
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'card_id': cardId,
+        'title': title,
+        'prompt': prompt,
+        'fen': fen,
+        'phase': phase.wireValue,
+        'motif': motif,
+      };
 
   final String cardId;
   final String title;
@@ -30,12 +52,23 @@ class AdaptiveTrainingController extends ChangeNotifier {
   AdaptiveTrainingController({
     required this.bridge,
     this.sessionController,
+    this.database,
   });
 
   final StudioBridge bridge;
   final GameSessionController? sessionController;
+  final StudioDatabase? database;
 
-  static const Map<String, AdaptiveStudyCardSpec> _catalog =
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  final Map<String, AdaptiveStudyCardSpec> _customCatalog =
+      <String, AdaptiveStudyCardSpec>{};
+
+  static const Map<String, AdaptiveStudyCardSpec> _builtinCatalog =
       <String, AdaptiveStudyCardSpec>{
     'tactic:pin_01': AdaptiveStudyCardSpec(
       cardId: 'tactic:pin_01',
@@ -95,7 +128,8 @@ class AdaptiveTrainingController extends ChangeNotifier {
   MistakeDnaProfileDto? get profile => _profile;
   List<AdaptiveQueueItemDto> get queue => _queue;
 
-  AdaptiveStudyCardSpec? specForCard(String cardId) => _catalog[cardId];
+  AdaptiveStudyCardSpec? specForCard(String cardId) =>
+      _customCatalog[cardId] ?? _builtinCatalog[cardId];
 
   FsrsCardStateDto? cardById(String cardId) {
     for (final FsrsCardStateDto card in _cards) {
@@ -114,139 +148,184 @@ class AdaptiveTrainingController extends ChangeNotifier {
   Future<void> initializeSampleWorkspace() async {
     _loading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
     try {
-      _currentDay = 12;
-      _cards
-        ..clear()
-        ..addAll(const <FsrsCardStateDto>[
-          FsrsCardStateDto(
-            cardId: 'tactic:pin_01',
-            topicTag: 'pin',
-            stability: 2.2,
-            difficulty: 6.4,
-            reps: 2,
-            lapses: 1,
-            elapsedDays: 2.0,
-            scheduledDays: 2,
-            dueDay: 11,
-            lastReviewDay: 9,
-            lastRating: FsrsRatingDto.again,
-          ),
-          FsrsCardStateDto(
-            cardId: 'opening:sicilian_01',
-            topicTag: 'repertoire_deviation',
-            stability: 3.5,
-            difficulty: 5.5,
-            reps: 1,
-            lapses: 0,
-            elapsedDays: 3.0,
-            scheduledDays: 3,
-            dueDay: 12,
-            lastReviewDay: 9,
-            lastRating: FsrsRatingDto.good,
-          ),
-          FsrsCardStateDto(
-            cardId: 'endgame:lucena_01',
-            topicTag: 'endgame_technique',
-            stability: 6.0,
-            difficulty: 4.8,
-            reps: 2,
-            lapses: 0,
-            elapsedDays: 4.0,
-            scheduledDays: 6,
-            dueDay: 14,
-            lastReviewDay: 8,
-            lastRating: FsrsRatingDto.good,
-          ),
-          FsrsCardStateDto(
-            cardId: 'tactic:fork_01',
-            topicTag: 'fork',
-            stability: 12.5,
-            difficulty: 3.3,
-            reps: 3,
-            lapses: 0,
-            elapsedDays: 2.0,
-            scheduledDays: 12,
-            dueDay: 22,
-            lastReviewDay: 10,
-            lastRating: FsrsRatingDto.easy,
-          ),
-        ]);
+      final StudioDatabase? db = database;
+      List<FsrsCardStateDto> persistedCards = const <FsrsCardStateDto>[];
+      List<StudyTelemetryEventDto> persistedEvents =
+          const <StudyTelemetryEventDto>[];
+      int? savedDay;
+      List<Map<String, dynamic>> persistedCustomCatalog =
+          const <Map<String, dynamic>>[];
+      if (db != null) {
+        try {
+          savedDay = await db.loadAdaptiveDay();
+          persistedCards = await db.loadFsrsCards();
+          persistedEvents = await db.loadTelemetryEvents();
+          persistedCustomCatalog = await db.loadCustomAdaptiveCatalog();
+        } catch (_) {}
+        if (_disposed) return;
+      }
 
-      _events
-        ..clear()
-        ..addAll(const <StudyTelemetryEventDto>[
-          StudyTelemetryEventDto(
-            eventId: 'seed_pin_1',
-            phase: GamePhaseBucketDto.middlegame,
-            motif: 'pin',
-            correct: false,
-            severityWinLossPct: 21.5,
-            solveTimeMs: 18500,
-            hintsUsed: 1,
-            recordedDay: 10,
-          ),
-          StudyTelemetryEventDto(
-            eventId: 'seed_pin_2',
-            phase: GamePhaseBucketDto.middlegame,
-            motif: 'pin',
-            correct: false,
-            severityWinLossPct: 16.0,
-            solveTimeMs: 14200,
-            hintsUsed: 0,
-            recordedDay: 11,
-          ),
-          StudyTelemetryEventDto(
-            eventId: 'seed_open_1',
-            phase: GamePhaseBucketDto.opening,
-            motif: 'repertoire_deviation',
-            correct: false,
-            severityWinLossPct: 7.5,
-            solveTimeMs: 11000,
-            hintsUsed: 1,
-            recordedDay: 11,
-          ),
-          StudyTelemetryEventDto(
-            eventId: 'seed_end_1',
-            phase: GamePhaseBucketDto.endgame,
-            motif: 'endgame_technique',
-            correct: true,
-            severityWinLossPct: 1.5,
-            solveTimeMs: 8200,
-            hintsUsed: 0,
-            recordedDay: 11,
-          ),
-          StudyTelemetryEventDto(
-            eventId: 'seed_fork_1',
-            phase: GamePhaseBucketDto.middlegame,
-            motif: 'fork',
-            correct: true,
-            severityWinLossPct: 0.0,
-            solveTimeMs: 3100,
-            hintsUsed: 0,
-            recordedDay: 12,
-          ),
-        ]);
+      for (final Map<String, dynamic> entry in persistedCustomCatalog) {
+        try {
+          final AdaptiveStudyCardSpec spec =
+              AdaptiveStudyCardSpec.fromJson(entry);
+          _customCatalog[spec.cardId] = spec;
+        } catch (_) {}
+      }
+
+      _currentDay = savedDay ?? 12;
+      if (persistedCards.isNotEmpty) {
+        _cards
+          ..clear()
+          ..addAll(persistedCards);
+        _events
+          ..clear()
+          ..addAll(persistedEvents);
+      } else {
+        _cards
+          ..clear()
+          ..addAll(const <FsrsCardStateDto>[
+            FsrsCardStateDto(
+              cardId: 'tactic:pin_01',
+              topicTag: 'pin',
+              stability: 2.2,
+              difficulty: 6.4,
+              reps: 2,
+              lapses: 1,
+              elapsedDays: 2.0,
+              scheduledDays: 2,
+              dueDay: 11,
+              lastReviewDay: 9,
+              lastRating: FsrsRatingDto.again,
+            ),
+            FsrsCardStateDto(
+              cardId: 'opening:sicilian_01',
+              topicTag: 'repertoire_deviation',
+              stability: 3.5,
+              difficulty: 5.5,
+              reps: 1,
+              lapses: 0,
+              elapsedDays: 3.0,
+              scheduledDays: 3,
+              dueDay: 12,
+              lastReviewDay: 9,
+              lastRating: FsrsRatingDto.good,
+            ),
+            FsrsCardStateDto(
+              cardId: 'endgame:lucena_01',
+              topicTag: 'endgame_technique',
+              stability: 6.0,
+              difficulty: 4.8,
+              reps: 2,
+              lapses: 0,
+              elapsedDays: 4.0,
+              scheduledDays: 6,
+              dueDay: 14,
+              lastReviewDay: 8,
+              lastRating: FsrsRatingDto.good,
+            ),
+            FsrsCardStateDto(
+              cardId: 'tactic:fork_01',
+              topicTag: 'fork',
+              stability: 12.5,
+              difficulty: 3.3,
+              reps: 3,
+              lapses: 0,
+              elapsedDays: 2.0,
+              scheduledDays: 12,
+              dueDay: 22,
+              lastReviewDay: 10,
+              lastRating: FsrsRatingDto.easy,
+            ),
+          ]);
+
+        _events
+          ..clear()
+          ..addAll(const <StudyTelemetryEventDto>[
+            StudyTelemetryEventDto(
+              eventId: 'seed_pin_1',
+              phase: GamePhaseBucketDto.middlegame,
+              motif: 'pin',
+              correct: false,
+              severityWinLossPct: 21.5,
+              solveTimeMs: 18500,
+              hintsUsed: 1,
+              recordedDay: 10,
+            ),
+            StudyTelemetryEventDto(
+              eventId: 'seed_pin_2',
+              phase: GamePhaseBucketDto.middlegame,
+              motif: 'pin',
+              correct: false,
+              severityWinLossPct: 16.0,
+              solveTimeMs: 14200,
+              hintsUsed: 0,
+              recordedDay: 11,
+            ),
+            StudyTelemetryEventDto(
+              eventId: 'seed_open_1',
+              phase: GamePhaseBucketDto.opening,
+              motif: 'repertoire_deviation',
+              correct: false,
+              severityWinLossPct: 7.5,
+              solveTimeMs: 11000,
+              hintsUsed: 1,
+              recordedDay: 11,
+            ),
+            StudyTelemetryEventDto(
+              eventId: 'seed_end_1',
+              phase: GamePhaseBucketDto.endgame,
+              motif: 'endgame_technique',
+              correct: true,
+              severityWinLossPct: 1.5,
+              solveTimeMs: 8200,
+              hintsUsed: 0,
+              recordedDay: 11,
+            ),
+            StudyTelemetryEventDto(
+              eventId: 'seed_fork_1',
+              phase: GamePhaseBucketDto.middlegame,
+              motif: 'fork',
+              correct: true,
+              severityWinLossPct: 0.0,
+              solveTimeMs: 3100,
+              hintsUsed: 0,
+              recordedDay: 12,
+            ),
+          ]);
+        if (db != null) {
+          try {
+            await db.saveAdaptiveDay(_currentDay);
+            for (final FsrsCardStateDto c in _cards) {
+              await db.upsertFsrsCard(c);
+            }
+            for (final StudyTelemetryEventDto ev in _events) {
+              await db.upsertTelemetryEvent(ev);
+            }
+          } catch (_) {}
+          if (_disposed) return;
+        }
+      }
 
       await _recomputeFromRust();
       if (_disposed) return;
       _initialized = true;
-      _statusMessage =
-          'Adaptive training queue & Mistake DNA synced for Day $_currentDay.';
+      _statusMessage = persistedCards.isNotEmpty
+          ? 'Reloaded ${_cards.length} FSRS cards from SQLite for Day $_currentDay.'
+          : 'Adaptive training queue & Mistake DNA synced for Day $_currentDay.';
     } catch (e) {
       if (_disposed) return;
       _errorMessage = '$e';
     } finally {
-      if (!_disposed) {
-        _loading = false;
-        notifyListeners();
-      }
+      _loading = false;
+      _safeNotify();
     }
   }
 
-  /// Submits an FSRS rating on `cardId`, records study telemetry, and recomputes
-  /// Mistake DNA + ranked adaptive queue through Rust.
+  /// Submits an FSRS rating on `cardId`, records study telemetry, persists to
+  /// SQLite (when available), and recomputes Mistake DNA + queue through Rust.
   Future<FsrsReviewOutcomeDto?> submitCardReview(
     String cardId,
     FsrsRatingDto rating, {
@@ -257,7 +336,7 @@ class AdaptiveTrainingController extends ChangeNotifier {
     if (idx < 0) return null;
     _loading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
     try {
       final FsrsCardStateDto card = _cards[idx];
       final FsrsReviewOutcomeDto outcome = await bridge.scheduleFsrsReview(
@@ -268,19 +347,27 @@ class AdaptiveTrainingController extends ChangeNotifier {
       if (_disposed) return null;
       _cards[idx] = outcome.updatedCard;
 
-      final AdaptiveStudyCardSpec? spec = _catalog[cardId];
-      _events.add(
-        StudyTelemetryEventDto(
-          eventId: 'review_${cardId}_${_events.length + 1}',
-          phase: spec?.phase ?? GamePhaseBucketDto.middlegame,
-          motif: spec?.motif ?? card.topicTag,
-          correct: rating != FsrsRatingDto.again,
-          severityWinLossPct: rating == FsrsRatingDto.again ? 14.0 : 0.0,
-          solveTimeMs: solveTimeMs,
-          hintsUsed: rating == FsrsRatingDto.hard ? (hintsUsed + 1) : hintsUsed,
-          recordedDay: _currentDay,
-        ),
+      final AdaptiveStudyCardSpec? spec = specForCard(cardId);
+      final StudyTelemetryEventDto newEvent = StudyTelemetryEventDto(
+        eventId: 'review_${cardId}_${_events.length + 1}',
+        phase: spec?.phase ?? GamePhaseBucketDto.middlegame,
+        motif: spec?.motif ?? card.topicTag,
+        correct: rating != FsrsRatingDto.again,
+        severityWinLossPct: rating == FsrsRatingDto.again ? 14.0 : 0.0,
+        solveTimeMs: solveTimeMs,
+        hintsUsed: rating == FsrsRatingDto.hard ? (hintsUsed + 1) : hintsUsed,
+        recordedDay: _currentDay,
       );
+      _events.add(newEvent);
+
+      final StudioDatabase? db = database;
+      if (db != null) {
+        try {
+          await db.upsertFsrsCard(outcome.updatedCard);
+          await db.upsertTelemetryEvent(newEvent);
+        } catch (_) {}
+        if (_disposed) return null;
+      }
 
       await _recomputeFromRust();
       if (_disposed) return null;
@@ -291,10 +378,8 @@ class AdaptiveTrainingController extends ChangeNotifier {
       _errorMessage = '$e';
       return null;
     } finally {
-      if (!_disposed) {
-        _loading = false;
-        notifyListeners();
-      }
+      _loading = false;
+      _safeNotify();
     }
   }
 
@@ -304,8 +389,15 @@ class AdaptiveTrainingController extends ChangeNotifier {
     _currentDay += days;
     _loading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
     try {
+      final StudioDatabase? db = database;
+      if (db != null) {
+        try {
+          await db.saveAdaptiveDay(_currentDay);
+        } catch (_) {}
+        if (_disposed) return;
+      }
       await _recomputeFromRust();
       if (_disposed) return;
       _statusMessage = 'Simulated Day $_currentDay: updated FSRS due queue.';
@@ -313,10 +405,8 @@ class AdaptiveTrainingController extends ChangeNotifier {
       if (_disposed) return;
       _errorMessage = '$e';
     } finally {
-      if (!_disposed) {
-        _loading = false;
-        notifyListeners();
-      }
+      _loading = false;
+      _safeNotify();
     }
   }
 
@@ -325,8 +415,10 @@ class AdaptiveTrainingController extends ChangeNotifier {
   Future<void> ingestPostGameReview(PostGameReviewReportDto report) async {
     _loading = true;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
     try {
+      final List<StudyTelemetryEventDto> added = <StudyTelemetryEventDto>[];
+      final List<FsrsCardStateDto> addedCards = <FsrsCardStateDto>[];
       for (final ReviewedPlySummaryDto ply in report.plies) {
         if (!ply.engineGrounded) continue;
         final bool isError =
@@ -344,36 +436,171 @@ class AdaptiveTrainingController extends ChangeNotifier {
           ReviewedSpecialTagDto.none =>
             isError ? ply.classification.wireName : 'clean_play',
         };
-        _events.add(
-          StudyTelemetryEventDto(
-            eventId: 'pgr_${ply.ply}_${_events.length + 1}',
+        final StudyTelemetryEventDto ev = StudyTelemetryEventDto(
+          eventId: 'pgr_${ply.ply}_${_events.length + 1}',
+          phase: phase,
+          motif: motif,
+          correct: !isError,
+          severityWinLossPct: ply.winPctLoss ?? 0.0,
+          solveTimeMs: 7500,
+          hintsUsed: 0,
+          recordedDay: _currentDay,
+        );
+        _events.add(ev);
+        added.add(ev);
+
+        if ((ply.classification == ReviewedMoveClassificationDto.mistake ||
+                ply.classification == ReviewedMoveClassificationDto.blunder) &&
+            ply.fenBefore.trim().isNotEmpty) {
+          final String cardId = 'review:ply_${ply.ply}';
+          final AdaptiveStudyCardSpec spec = AdaptiveStudyCardSpec(
+            cardId: cardId,
+            title:
+                '${ply.classification.label}: Move ${(ply.ply + 1) ~/ 2} (${ply.moveSan})',
+            prompt: ply.bestMoveSan != null
+                ? 'Find stronger play instead of ${ply.moveSan} (engine preferred ${ply.bestMoveSan}).'
+                : 'Find stronger play instead of ${ply.moveSan}.',
+            fen: ply.fenBefore,
             phase: phase,
             motif: motif,
-            correct: !isError,
-            severityWinLossPct: ply.winPctLoss ?? 0.0,
-            solveTimeMs: 7500,
-            hintsUsed: 0,
-            recordedDay: _currentDay,
-          ),
-        );
+          );
+          _customCatalog[cardId] = spec;
+          final FsrsCardStateDto drillCard = FsrsCardStateDto(
+            cardId: cardId,
+            topicTag: motif,
+            stability: 1.5,
+            difficulty: 6.0,
+            reps: 0,
+            lapses: 0,
+            elapsedDays: 0.0,
+            scheduledDays: 1,
+            dueDay: _currentDay,
+            lastReviewDay: _currentDay,
+          );
+          _upsertInMemoryCard(drillCard);
+          addedCards.add(drillCard);
+        }
+      }
+      final StudioDatabase? db = database;
+      if (db != null && (added.isNotEmpty || addedCards.isNotEmpty)) {
+        try {
+          for (final StudyTelemetryEventDto ev in added) {
+            await db.upsertTelemetryEvent(ev);
+          }
+          for (final FsrsCardStateDto c in addedCards) {
+            await db.upsertFsrsCard(c);
+          }
+          if (addedCards.isNotEmpty) {
+            await db.saveCustomAdaptiveCatalog(
+              _customCatalog.values
+                  .map((AdaptiveStudyCardSpec s) => s.toJson())
+                  .toList(growable: false),
+            );
+          }
+        } catch (_) {}
+        if (_disposed) return;
       }
       await _recomputeFromRust();
       if (_disposed) return;
       _initialized = true;
-      _statusMessage = 'Synced post-game review events into Mistake DNA.';
+      _statusMessage = addedCards.isNotEmpty
+          ? 'Synced post-game review events & ${addedCards.length} blunder drill(s) into FSRS.'
+          : 'Synced post-game review events into Mistake DNA.';
     } catch (e) {
       if (_disposed) return;
       _errorMessage = '$e';
     } finally {
-      if (!_disposed) {
-        _loading = false;
-        notifyListeners();
+      _loading = false;
+      _safeNotify();
+    }
+  }
+
+  /// Registers or refreshes a `chess_core`-validated custom FSRS drill card
+  /// (e.g., from Opponent Prep Studio openings) and persists to SQLite.
+  Future<FsrsCardStateDto?> upsertCustomDrillCard({
+    required String cardId,
+    required String title,
+    required String prompt,
+    required String fen,
+    required GamePhaseBucketDto phase,
+    required String motif,
+  }) async {
+    if (!_initialized) {
+      await initializeSampleWorkspace();
+      if (_disposed) return null;
+    }
+    _loading = true;
+    _errorMessage = null;
+    _safeNotify();
+    try {
+      // Strictly validate FEN via Rust chess_core (no Dart FEN parsing).
+      await bridge.validatePositionFen(fen);
+      if (_disposed) return null;
+
+      final AdaptiveStudyCardSpec spec = AdaptiveStudyCardSpec(
+        cardId: cardId,
+        title: title,
+        prompt: prompt,
+        fen: fen,
+        phase: phase,
+        motif: motif,
+      );
+      _customCatalog[cardId] = spec;
+
+      final FsrsCardStateDto card = FsrsCardStateDto(
+        cardId: cardId,
+        topicTag: motif,
+        stability: 1.8,
+        difficulty: 5.5,
+        reps: 0,
+        lapses: 0,
+        elapsedDays: 0.0,
+        scheduledDays: 1,
+        dueDay: _currentDay,
+        lastReviewDay: _currentDay,
+      );
+      _upsertInMemoryCard(card);
+
+      final StudioDatabase? db = database;
+      if (db != null) {
+        try {
+          await db.upsertFsrsCard(card);
+          await db.saveCustomAdaptiveCatalog(
+            _customCatalog.values
+                .map((AdaptiveStudyCardSpec s) => s.toJson())
+                .toList(growable: false),
+          );
+        } catch (_) {}
+        if (_disposed) return null;
       }
+
+      await _recomputeFromRust();
+      if (_disposed) return null;
+      _statusMessage = 'Added "$title" to FSRS Adaptive Queue.';
+      return card;
+    } catch (e) {
+      if (_disposed) return null;
+      _errorMessage = '$e';
+      return null;
+    } finally {
+      _loading = false;
+      _safeNotify();
+    }
+  }
+
+  void _upsertInMemoryCard(FsrsCardStateDto card) {
+    final int idx = _cards.indexWhere(
+      (FsrsCardStateDto existing) => existing.cardId == card.cardId,
+    );
+    if (idx >= 0) {
+      _cards[idx] = card;
+    } else {
+      _cards.add(card);
     }
   }
 
   Future<void> loadCardPositionToBoard(String cardId) async {
-    final AdaptiveStudyCardSpec? spec = _catalog[cardId];
+    final AdaptiveStudyCardSpec? spec = specForCard(cardId);
     final GameSessionController? ctrl = sessionController;
     if (spec == null || ctrl == null) return;
     await ctrl.initialize(fen: spec.fen);

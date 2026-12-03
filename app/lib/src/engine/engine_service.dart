@@ -52,6 +52,15 @@ abstract interface class EngineService {
   Future<void> disconnect(int engineId);
 }
 
+/// Optional cross-platform binary discovery & diagnostics interface implemented
+/// by native FFI and WebWorker production engine services.
+abstract interface class EngineDiagnosticsProvider implements EngineService {
+  Future<EngineDiscoveryReportDto> discoverDiagnostics({
+    String? binaryPath,
+    List<String> candidates = const <String>[],
+  });
+}
+
 EngineService createEngineService({String? nativeLibraryPath}) {
   return platform_engine.createPlatformEngineService(
     nativeLibraryPath: nativeLibraryPath,

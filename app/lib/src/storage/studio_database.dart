@@ -1,8 +1,12 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
 
 import '../adaptive/adaptive_models.dart';
+import '../engine/engine_models.dart';
+import '../onboarding/onboarding_models.dart';
+import '../openings/master_games_models.dart';
 import '../openings/prep_notebook_models.dart';
 import '../openings/repertoire_models.dart';
 import 'storage_executor_native.dart'
@@ -23,6 +27,16 @@ class StudioDatabase extends GeneratedDatabase {
     );
   }
 
+  /// Opens a direct single-isolate persistent SQLite file (safe in FakeAsync widget tests).
+  factory StudioDatabase.openFile(String path) {
+    return StudioDatabase._(
+      platform_exec.createPlatformExecutor(
+        customPath: path,
+        inBackground: false,
+      ),
+    );
+  }
+
   /// Opens an isolated volatile in-memory SQLite database (ideal for tests).
   factory StudioDatabase.inMemory() {
     return StudioDatabase._(
@@ -31,7 +45,7 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -41,15 +55,58 @@ class StudioDatabase extends GeneratedDatabase {
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (Migrator m) async {
           await _ensureSchema();
+          await _migrateV1ToV2();
         },
         onUpgrade: (Migrator m, int from, int to) async {
           await _ensureSchema();
+          if (from < 2) {
+            await _migrateV1ToV2();
+          }
         },
         beforeOpen: (OpeningDetails details) async {
           await customStatement('PRAGMA foreign_keys = ON');
           await _ensureSchema();
+          await _migrateV1ToV2();
         },
       );
+
+  Future<bool> _hasTableColumn(String table, String column) async {
+    final List<QueryRow> cols =
+        await customSelect('PRAGMA table_info($table)').get();
+    for (final QueryRow row in cols) {
+      if (row.read<String>('name') == column) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Non-destructive additive v1 -> v2 upgrade preserving all existing data.
+  Future<void> _migrateV1ToV2() async {
+    if (!await _hasTableColumn('study_notes', 'updated_at_epoch_ms')) {
+      await customStatement(
+        'ALTER TABLE study_notes ADD COLUMN updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (!await _hasTableColumn('custom_repertoires', 'updated_at_epoch_ms')) {
+      await customStatement(
+        'ALTER TABLE custom_repertoires ADD COLUMN updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS video_export_presets (
+        preset_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        updated_at_epoch_ms INTEGER NOT NULL
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_saved_pgns_updated ON saved_pgns(updated_at_epoch_ms)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_gm_progress_completed ON gm_game_progress(completed)',
+    );
+  }
 
   Future<void> _ensureSchema() async {
     await customStatement('''
@@ -132,6 +189,59 @@ class StudioDatabase extends GeneratedDatabase {
         updated_at_epoch_ms INTEGER NOT NULL
       )
     ''');
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS gm_game_progress (
+        game_id TEXT PRIMARY KEY,
+        study_mode TEXT NOT NULL,
+        last_ply INTEGER NOT NULL,
+        completed INTEGER NOT NULL,
+        prediction_attempts INTEGER NOT NULL,
+        prediction_correct INTEGER NOT NULL,
+        accuracy_pct REAL NOT NULL,
+        updated_at_epoch_ms INTEGER NOT NULL
+      )
+    ''');
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS gm_game_bookmarks (
+        bookmark_id TEXT PRIMARY KEY,
+        game_id TEXT NOT NULL,
+        ply INTEGER NOT NULL,
+        fen TEXT NOT NULL,
+        label TEXT NOT NULL,
+        created_at_epoch_ms INTEGER NOT NULL
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_gm_bookmarks_game_ply ON gm_game_bookmarks(game_id, ply)',
+    );
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS gm_game_notes (
+        note_id TEXT PRIMARY KEY,
+        game_id TEXT NOT NULL,
+        ply INTEGER NOT NULL,
+        fen TEXT NOT NULL,
+        body TEXT NOT NULL,
+        updated_at_epoch_ms INTEGER NOT NULL
+      )
+    ''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_gm_notes_game_ply ON gm_game_notes(game_id, ply)',
+    );
+
+    await customStatement('''
+      CREATE TABLE IF NOT EXISTS gm_offline_packs (
+        pack_id TEXT PRIMARY KEY,
+        era TEXT NOT NULL,
+        title TEXT NOT NULL,
+        game_count INTEGER NOT NULL,
+        downloaded INTEGER NOT NULL,
+        bytes_size INTEGER NOT NULL,
+        updated_at_epoch_ms INTEGER NOT NULL
+      )
+    ''');
   }
 
   /// Executes `PRAGMA integrity_check` and returns `"ok"` on healthy DBs.
@@ -161,6 +271,11 @@ class StudioDatabase extends GeneratedDatabase {
       'custom_repertoires': await countTable('custom_repertoires'),
       'saved_pgns': await countTable('saved_pgns'),
       'app_settings': await countTable('app_settings'),
+      'gm_game_progress': await countTable('gm_game_progress'),
+      'gm_game_bookmarks': await countTable('gm_game_bookmarks'),
+      'gm_game_notes': await countTable('gm_game_notes'),
+      'gm_offline_packs': await countTable('gm_offline_packs'),
+      'video_export_presets': await countTable('video_export_presets'),
     };
   }
 
@@ -456,14 +571,214 @@ class StudioDatabase extends GeneratedDatabase {
     );
   }
 
+  Future<Map<String, dynamic>?> _readSettingsPayload(String key) async {
+    final List<QueryRow> rows = await customSelect(
+      'SELECT payload_json FROM app_settings WHERE settings_key = ?',
+      variables: <Variable<Object>>[Variable.withString(key)],
+    ).get();
+    if (rows.isEmpty) return null;
+    try {
+      final Object? decoded = jsonDecode(rows.first.read<String>('payload_json'));
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeSettingsPayload(
+    String key,
+    Map<String, dynamic> payload, [
+    int? updatedAtEpochMs,
+  ]) async {
+    await customInsert(
+      '''
+      INSERT INTO app_settings (settings_key, payload_json, updated_at_epoch_ms)
+      VALUES (?, ?, ?)
+      ON CONFLICT(settings_key) DO UPDATE SET
+        payload_json = excluded.payload_json,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms
+      ''',
+      variables: <Variable<Object>>[
+        Variable.withString(key),
+        Variable.withString(jsonEncode(payload)),
+        Variable.withInt(
+          updatedAtEpochMs ?? DateTime.now().millisecondsSinceEpoch,
+        ),
+      ],
+    );
+  }
+
+  Future<int?> loadAdaptiveDay() async {
+    final Map<String, dynamic>? payload = await _readSettingsPayload('adaptive_state');
+    final Object? raw = payload?['current_day'];
+    return raw is num ? raw.toInt() : null;
+  }
+
+  Future<void> saveAdaptiveDay(int day) async {
+    await _writeSettingsPayload(
+      'adaptive_state',
+      <String, dynamic>{'current_day': day},
+    );
+  }
+
+  Future<List<String>> loadCompletedModuleIds() async {
+    final Map<String, dynamic>? payload =
+        await _readSettingsPayload('completed_modules');
+    final Object? raw = payload?['module_ids'];
+    if (raw is! List<dynamic>) return const <String>[];
+    return raw.whereType<String>().toList(growable: false);
+  }
+
+  Future<void> saveCompletedModuleIds(List<String> moduleIds) async {
+    await _writeSettingsPayload(
+      'completed_modules',
+      <String, dynamic>{'module_ids': moduleIds},
+    );
+  }
+
+  Future<EngineConfigDto> loadEngineConfig() async {
+    final Map<String, dynamic>? decoded =
+        await _readSettingsPayload('engine_config');
+    if (decoded == null) {
+      return const EngineConfigDto();
+    }
+    try {
+      return EngineConfigDto.fromJson(decoded);
+    } catch (_) {
+      return const EngineConfigDto();
+    }
+  }
+
+  Future<void> saveEngineConfig(EngineConfigDto config) async {
+    await _writeSettingsPayload(
+      'engine_config',
+      config.toJson(),
+      config.updatedAtEpochMs,
+    );
+  }
+
+  Future<OnboardingStateDto> loadOnboardingState() async {
+    final Map<String, dynamic>? decoded =
+        await _readSettingsPayload('onboarding_state');
+    if (decoded == null) {
+      return const OnboardingStateDto();
+    }
+    try {
+      return OnboardingStateDto.fromJson(decoded);
+    } catch (_) {
+      return const OnboardingStateDto();
+    }
+  }
+
+  Future<void> saveOnboardingState(OnboardingStateDto state) async {
+    await _writeSettingsPayload(
+      'onboarding_state',
+      state.toJson(),
+      state.updatedAtEpochMs,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> loadCustomAdaptiveCatalog() async {
+    final Map<String, dynamic>? payload =
+        await _readSettingsPayload('adaptive_custom_catalog');
+    final Object? raw = payload?['cards'];
+    if (raw is! List<dynamic>) return const <Map<String, dynamic>>[];
+    return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  Future<void> saveCustomAdaptiveCatalog(List<Map<String, dynamic>> cards) async {
+    await _writeSettingsPayload(
+      'adaptive_custom_catalog',
+      <String, dynamic>{'cards': cards},
+    );
+  }
+
+  Future<VideoSettingsSnapshotDto> loadVideoSettings() async {
+    final List<QueryRow> rows = await customSelect(
+      'SELECT payload_json FROM video_export_presets WHERE preset_key = ?',
+      variables: <Variable<Object>>[Variable.withString('default')],
+    ).get();
+    if (rows.isEmpty) {
+      return const VideoSettingsSnapshotDto();
+    }
+    try {
+      final Object? decoded = jsonDecode(rows.first.read<String>('payload_json'));
+      if (decoded is Map<String, dynamic>) {
+        return VideoSettingsSnapshotDto.fromJson(decoded);
+      }
+      return const VideoSettingsSnapshotDto();
+    } catch (_) {
+      return const VideoSettingsSnapshotDto();
+    }
+  }
+
+  Future<void> saveVideoSettings(VideoSettingsSnapshotDto settings) async {
+    await customInsert(
+      '''
+      INSERT INTO video_export_presets (preset_key, payload_json, updated_at_epoch_ms)
+      VALUES (?, ?, ?)
+      ON CONFLICT(preset_key) DO UPDATE SET
+        payload_json = excluded.payload_json,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms
+      ''',
+      variables: <Variable<Object>>[
+        Variable.withString('default'),
+        Variable.withString(jsonEncode(settings.toJson())),
+        Variable.withInt(settings.updatedAtEpochMs),
+      ],
+    );
+  }
+
   Future<StudioSyncPayloadDto> loadFullPayload() async {
+    final StudioSettingsSnapshotDto baseSettings = await loadSettings();
+    final OnboardingStateDto onboarding = await loadOnboardingState();
+    final List<QueryRow> videoRows = await customSelect(
+      'SELECT payload_json, updated_at_epoch_ms FROM video_export_presets WHERE preset_key = ?',
+      variables: <Variable<Object>>[Variable.withString('default')],
+    ).get();
+    final String? videoJson = videoRows.isNotEmpty
+        ? videoRows.first.read<String>('payload_json')
+        : baseSettings.videoDefaultsJson;
+    final int videoUpdatedAtEpochMs = videoRows.isNotEmpty
+        ? videoRows.first.read<int>('updated_at_epoch_ms')
+        : 0;
+    final int effectiveSettingsUpdatedAt = math.max(
+      baseSettings.updatedAtEpochMs,
+      math.max(onboarding.updatedAtEpochMs, videoUpdatedAtEpochMs),
+    );
+    final bool preferOnboardingRow = onboarding.completed ||
+        onboarding.updatedAtEpochMs >= baseSettings.updatedAtEpochMs;
+
+    final StudioSettingsSnapshotDto enrichedSettings = StudioSettingsSnapshotDto(
+      appThemeMode: baseSettings.appThemeMode,
+      themePreset: baseSettings.themePreset,
+      customThemeJson: baseSettings.customThemeJson,
+      pieceStyle: baseSettings.pieceStyle,
+      coordinateMode: baseSettings.coordinateMode,
+      animationSpeed: baseSettings.animationSpeed,
+      visualClarityMode: baseSettings.visualClarityMode,
+      soundEnabled: baseSettings.soundEnabled,
+      blindfoldHidePieces: baseSettings.blindfoldHidePieces,
+      syncEndpointUrl: baseSettings.syncEndpointUrl,
+      onboardingCompleted: onboarding.completed || baseSettings.onboardingCompleted,
+      onboardingSkillLevel: preferOnboardingRow
+          ? onboarding.skillLevel.wireName
+          : baseSettings.onboardingSkillLevel,
+      videoDefaultsJson: videoJson,
+      updatedAtEpochMs: effectiveSettingsUpdatedAt,
+    );
+
     return StudioSyncPayloadDto(
       fsrsCards: await loadFsrsCards(),
       telemetryEvents: await loadTelemetryEvents(),
       studyNotes: await loadStudyNotes(),
       customRepertoires: await loadCustomRepertoires(),
       savedPgns: await loadSavedPgns(),
-      settings: await loadSettings(),
+      settings: enrichedSettings,
+      gmGameProgress: await loadGmGameProgressAll(),
+      gmGameBookmarks: await loadGmGameBookmarks(),
+      gmGameNotes: await loadGmGameNotes(),
+      gmOfflinePacks: await loadGmOfflinePacks(),
     );
   }
 
@@ -475,6 +790,11 @@ class StudioDatabase extends GeneratedDatabase {
       await customStatement('DELETE FROM study_notes');
       await customStatement('DELETE FROM custom_repertoires');
       await customStatement('DELETE FROM saved_pgns');
+      await customStatement('DELETE FROM gm_game_progress');
+      await customStatement('DELETE FROM gm_game_bookmarks');
+      await customStatement('DELETE FROM gm_game_notes');
+      await customStatement('DELETE FROM gm_offline_packs');
+      await customStatement('DELETE FROM video_export_presets');
 
       for (final FsrsCardStateDto c in payload.fsrsCards) {
         await upsertFsrsCard(c);
@@ -491,7 +811,38 @@ class StudioDatabase extends GeneratedDatabase {
       for (final SavedPgnEntryDto p in payload.savedPgns) {
         await upsertSavedPgn(p);
       }
+      for (final GmGameProgressDto g in payload.gmGameProgress) {
+        await upsertGmGameProgress(g);
+      }
+      for (final GmGameBookmarkDto b in payload.gmGameBookmarks) {
+        await upsertGmGameBookmark(b);
+      }
+      for (final GmGameNoteDto n in payload.gmGameNotes) {
+        await upsertGmGameNote(n);
+      }
+      for (final GmOfflinePackDto k in payload.gmOfflinePacks) {
+        await upsertGmOfflinePack(k);
+      }
       await saveSettings(payload.settings);
+      await saveOnboardingState(
+        OnboardingStateDto(
+          completed: payload.settings.onboardingCompleted,
+          skillLevel: OnboardingSkillLevel.fromWire(
+            payload.settings.onboardingSkillLevel,
+          ),
+          updatedAtEpochMs: payload.settings.updatedAtEpochMs,
+        ),
+      );
+      if (payload.settings.videoDefaultsJson != null &&
+          payload.settings.videoDefaultsJson!.trim().isNotEmpty) {
+        try {
+          final Object? decoded =
+              jsonDecode(payload.settings.videoDefaultsJson!);
+          if (decoded is Map<String, dynamic>) {
+            await saveVideoSettings(VideoSettingsSnapshotDto.fromJson(decoded));
+          }
+        } catch (_) {}
+      }
     });
   }
 
@@ -503,6 +854,233 @@ class StudioDatabase extends GeneratedDatabase {
       await customStatement('DELETE FROM custom_repertoires');
       await customStatement('DELETE FROM saved_pgns');
       await customStatement('DELETE FROM app_settings');
+      await customStatement('DELETE FROM gm_game_progress');
+      await customStatement('DELETE FROM gm_game_bookmarks');
+      await customStatement('DELETE FROM gm_game_notes');
+      await customStatement('DELETE FROM gm_offline_packs');
+      await customStatement('DELETE FROM video_export_presets');
     });
+  }
+
+  // ── Subphase 7.1.1 GM Studio Study State CRUD ───────────────────────────
+
+  Future<List<GmGameProgressDto>> loadGmGameProgressAll() async {
+    final List<QueryRow> rows = await customSelect(
+      'SELECT * FROM gm_game_progress ORDER BY updated_at_epoch_ms DESC',
+    ).get();
+    return rows.map(_gmProgressFromRow).toList(growable: false);
+  }
+
+  Future<GmGameProgressDto?> loadGmGameProgress(String gameId) async {
+    final List<QueryRow> rows = await customSelect(
+      'SELECT * FROM gm_game_progress WHERE game_id = ? LIMIT 1',
+      variables: <Variable<Object>>[Variable.withString(gameId)],
+    ).get();
+    if (rows.isEmpty) return null;
+    return _gmProgressFromRow(rows.first);
+  }
+
+  Future<void> upsertGmGameProgress(GmGameProgressDto entry) async {
+    await customStatement(
+      '''
+      INSERT INTO gm_game_progress (
+        game_id, study_mode, last_ply, completed, prediction_attempts,
+        prediction_correct, accuracy_pct, updated_at_epoch_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(game_id) DO UPDATE SET
+        study_mode = excluded.study_mode,
+        last_ply = excluded.last_ply,
+        completed = excluded.completed,
+        prediction_attempts = excluded.prediction_attempts,
+        prediction_correct = excluded.prediction_correct,
+        accuracy_pct = excluded.accuracy_pct,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms
+      ''',
+      <Object?>[
+        entry.gameId,
+        entry.studyMode,
+        entry.lastPly,
+        entry.completed ? 1 : 0,
+        entry.predictionAttempts,
+        entry.predictionCorrect,
+        entry.accuracyPct,
+        entry.updatedAtEpochMs,
+      ],
+    );
+  }
+
+  GmGameProgressDto _gmProgressFromRow(QueryRow r) {
+    return GmGameProgressDto(
+      gameId: r.read<String>('game_id'),
+      studyMode: r.read<String>('study_mode'),
+      lastPly: r.read<int>('last_ply'),
+      completed: r.read<int>('completed') != 0,
+      predictionAttempts: r.read<int>('prediction_attempts'),
+      predictionCorrect: r.read<int>('prediction_correct'),
+      accuracyPct: r.read<double>('accuracy_pct'),
+      updatedAtEpochMs: r.read<int>('updated_at_epoch_ms'),
+    );
+  }
+
+  Future<List<GmGameBookmarkDto>> loadGmGameBookmarks({String? gameId}) async {
+    final bool filtered = gameId != null && gameId.trim().isNotEmpty;
+    final List<QueryRow> rows = filtered
+        ? await customSelect(
+            'SELECT * FROM gm_game_bookmarks WHERE game_id = ? ORDER BY ply ASC, created_at_epoch_ms DESC',
+            variables: <Variable<Object>>[Variable.withString(gameId)],
+          ).get()
+        : await customSelect(
+            'SELECT * FROM gm_game_bookmarks ORDER BY created_at_epoch_ms DESC',
+          ).get();
+    return rows
+        .map(
+          (QueryRow r) => GmGameBookmarkDto(
+            bookmarkId: r.read<String>('bookmark_id'),
+            gameId: r.read<String>('game_id'),
+            ply: r.read<int>('ply'),
+            fen: r.read<String>('fen'),
+            label: r.read<String>('label'),
+            createdAtEpochMs: r.read<int>('created_at_epoch_ms'),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> upsertGmGameBookmark(GmGameBookmarkDto entry) async {
+    await customStatement(
+      '''
+      INSERT INTO gm_game_bookmarks (
+        bookmark_id, game_id, ply, fen, label, created_at_epoch_ms
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(bookmark_id) DO UPDATE SET
+        game_id = excluded.game_id,
+        ply = excluded.ply,
+        fen = excluded.fen,
+        label = excluded.label,
+        created_at_epoch_ms = excluded.created_at_epoch_ms
+      ''',
+      <Object?>[
+        entry.bookmarkId,
+        entry.gameId,
+        entry.ply,
+        entry.fen,
+        entry.label,
+        entry.createdAtEpochMs,
+      ],
+    );
+  }
+
+  Future<void> deleteGmGameBookmark(String bookmarkId) async {
+    await customStatement(
+      'DELETE FROM gm_game_bookmarks WHERE bookmark_id = ?',
+      <Object?>[bookmarkId],
+    );
+  }
+
+  Future<List<GmGameNoteDto>> loadGmGameNotes({String? gameId}) async {
+    final bool filtered = gameId != null && gameId.trim().isNotEmpty;
+    final List<QueryRow> rows = filtered
+        ? await customSelect(
+            'SELECT * FROM gm_game_notes WHERE game_id = ? ORDER BY ply ASC, updated_at_epoch_ms DESC',
+            variables: <Variable<Object>>[Variable.withString(gameId)],
+          ).get()
+        : await customSelect(
+            'SELECT * FROM gm_game_notes ORDER BY updated_at_epoch_ms DESC',
+          ).get();
+    return rows
+        .map(
+          (QueryRow r) => GmGameNoteDto(
+            noteId: r.read<String>('note_id'),
+            gameId: r.read<String>('game_id'),
+            ply: r.read<int>('ply'),
+            fen: r.read<String>('fen'),
+            body: r.read<String>('body'),
+            updatedAtEpochMs: r.read<int>('updated_at_epoch_ms'),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> upsertGmGameNote(GmGameNoteDto entry) async {
+    await customStatement(
+      '''
+      INSERT INTO gm_game_notes (
+        note_id, game_id, ply, fen, body, updated_at_epoch_ms
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(note_id) DO UPDATE SET
+        game_id = excluded.game_id,
+        ply = excluded.ply,
+        fen = excluded.fen,
+        body = excluded.body,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms
+      ''',
+      <Object?>[
+        entry.noteId,
+        entry.gameId,
+        entry.ply,
+        entry.fen,
+        entry.body,
+        entry.updatedAtEpochMs,
+      ],
+    );
+  }
+
+  Future<void> deleteGmGameNote(String noteId) async {
+    await customStatement(
+      'DELETE FROM gm_game_notes WHERE note_id = ?',
+      <Object?>[noteId],
+    );
+  }
+
+  Future<List<GmOfflinePackDto>> loadGmOfflinePacks() async {
+    final List<QueryRow> rows = await customSelect(
+      'SELECT * FROM gm_offline_packs ORDER BY pack_id ASC',
+    ).get();
+    return rows
+        .map(
+          (QueryRow r) => GmOfflinePackDto(
+            packId: r.read<String>('pack_id'),
+            era: MasterGameEraDto.fromWire(r.read<String>('era')),
+            title: r.read<String>('title'),
+            gameCount: r.read<int>('game_count'),
+            downloaded: r.read<int>('downloaded') != 0,
+            bytesSize: r.read<int>('bytes_size'),
+            updatedAtEpochMs: r.read<int>('updated_at_epoch_ms'),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> upsertGmOfflinePack(GmOfflinePackDto entry) async {
+    await customStatement(
+      '''
+      INSERT INTO gm_offline_packs (
+        pack_id, era, title, game_count, downloaded, bytes_size, updated_at_epoch_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(pack_id) DO UPDATE SET
+        era = excluded.era,
+        title = excluded.title,
+        game_count = excluded.game_count,
+        downloaded = excluded.downloaded,
+        bytes_size = excluded.bytes_size,
+        updated_at_epoch_ms = excluded.updated_at_epoch_ms
+      ''',
+      <Object?>[
+        entry.packId,
+        entry.era.wireName,
+        entry.title,
+        entry.gameCount,
+        entry.downloaded ? 1 : 0,
+        entry.bytesSize,
+        entry.updatedAtEpochMs,
+      ],
+    );
+  }
+
+  Future<void> deleteGmOfflinePack(String packId) async {
+    await customStatement(
+      'DELETE FROM gm_offline_packs WHERE pack_id = ?',
+      <Object?>[packId],
+    );
   }
 }

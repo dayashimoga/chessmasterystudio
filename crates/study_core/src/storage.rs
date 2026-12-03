@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use chess_core::parse_pgn;
+use chess_core::{parse_fen, parse_pgn};
 use serde::{Deserialize, Serialize};
 
 use crate::adaptive::{FsrsCardState, StudyTelemetryEvent};
@@ -16,11 +16,43 @@ pub const SYNC_BUNDLE_SCHEMA_VERSION: u32 = 1;
 /// Maximum serialized backup/sync bundle size (4 MiB) to guard against malformed inputs.
 pub const MAX_SYNC_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
 
+fn default_app_theme_mode() -> String {
+    "system".to_owned()
+}
+
+fn default_onboarding_skill_level() -> String {
+    "intermediate".to_owned()
+}
+
+/// Validates optional app theme mode (`system` | `light` | `dark`).
+pub fn normalize_app_theme_mode(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "light" => "light".to_owned(),
+        "dark" => "dark".to_owned(),
+        _ => "system".to_owned(),
+    }
+}
+
+/// Validates onboarding skill focus (`beginner` | `intermediate` | `advanced`).
+pub fn normalize_onboarding_skill_level(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "beginner" => "beginner".to_owned(),
+        "advanced" => "advanced".to_owned(),
+        _ => "intermediate".to_owned(),
+    }
+}
+
 /// Persisted workspace appearance, audio, and optional self-hosted sync endpoint preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StudioSettingsSnapshot {
+    /// Active app surface theme mode (`system`, `light`, or `dark`).
+    #[serde(default = "default_app_theme_mode")]
+    pub app_theme_mode: String,
     /// Active board theme preset key (`classic`, `wooden`, etc.).
     pub theme_preset: String,
+    /// Optional serialized Theme Studio override JSON (`light_square`, `dark_square`, surface colors).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_theme_json: Option<String>,
     /// Active vector piece style (`classicStaunton`, `minimalGeometric`).
     pub piece_style: String,
     /// Coordinate label display mode (`insideCorners`, `outsideFrame`, `hidden`).
@@ -36,6 +68,15 @@ pub struct StudioSettingsSnapshot {
     /// Optional self-hostable HTTPS or localhost HTTP sync URL (never mandatory).
     #[serde(default)]
     pub sync_endpoint_url: Option<String>,
+    /// Whether interactive first-run onboarding was completed (`Stage 9.1.1`).
+    #[serde(default)]
+    pub onboarding_completed: bool,
+    /// Selected onboarding study focus (`beginner` | `intermediate` | `advanced`).
+    #[serde(default = "default_onboarding_skill_level")]
+    pub onboarding_skill_level: String,
+    /// Serialized Video Studio preset defaults JSON (`Stage 10.1.1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_defaults_json: Option<String>,
     /// Monotonic last-updated timestamp in milliseconds since Unix epoch.
     #[serde(default)]
     pub updated_at_epoch_ms: u64,
@@ -44,7 +85,9 @@ pub struct StudioSettingsSnapshot {
 impl Default for StudioSettingsSnapshot {
     fn default() -> Self {
         Self {
+            app_theme_mode: default_app_theme_mode(),
             theme_preset: "classic".to_owned(),
+            custom_theme_json: None,
             piece_style: "classicStaunton".to_owned(),
             coordinate_mode: "insideCorners".to_owned(),
             animation_speed: "normal".to_owned(),
@@ -52,6 +95,9 @@ impl Default for StudioSettingsSnapshot {
             sound_enabled: true,
             blindfold_hide_pieces: false,
             sync_endpoint_url: None,
+            onboarding_completed: false,
+            onboarding_skill_level: default_onboarding_skill_level(),
+            video_defaults_json: None,
             updated_at_epoch_ms: 0,
         }
     }
@@ -72,6 +118,84 @@ pub struct SavedPgnEntry {
     pub result: String,
     /// Complete valid PGN source text.
     pub pgn: String,
+    /// Last modification timestamp in milliseconds since Unix epoch.
+    #[serde(default)]
+    pub updated_at_epoch_ms: u64,
+}
+
+/// Persistent GM Studio progress entry (`gm_game_progress`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GmGameProgressSyncEntry {
+    /// Master game identifier.
+    pub game_id: String,
+    /// Active study mode (`"replay"`, `"guess_move"`, `"free_analysis"`).
+    pub study_mode: String,
+    /// Last viewed mainline ply.
+    pub last_ply: u32,
+    /// Whether the user marked the classic completed.
+    pub completed: bool,
+    /// Guess-the-Move attempt count.
+    pub prediction_attempts: u32,
+    /// Guess-the-Move correct prediction count.
+    pub prediction_correct: u32,
+    /// Guess-the-Move accuracy percentage (`0.0..=100.0`).
+    pub accuracy_pct: f64,
+    /// Last modification timestamp in milliseconds since Unix epoch.
+    #[serde(default)]
+    pub updated_at_epoch_ms: u64,
+}
+
+/// Persistent GM Studio position bookmark (`gm_game_bookmarks`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GmGameBookmarkSyncEntry {
+    /// Stable bookmark identifier.
+    pub bookmark_id: String,
+    /// Master game identifier.
+    pub game_id: String,
+    /// Bookmarked mainline ply.
+    pub ply: u32,
+    /// Canonical board FEN at `ply` validated via `chess_core::parse_fen`.
+    pub fen: String,
+    /// Bookmark label.
+    pub label: String,
+    /// Creation timestamp in milliseconds since Unix epoch.
+    #[serde(default)]
+    pub created_at_epoch_ms: u64,
+}
+
+/// Persistent GM Studio personal study note (`gm_game_notes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GmGameNoteSyncEntry {
+    /// Stable note identifier.
+    pub note_id: String,
+    /// Master game identifier.
+    pub game_id: String,
+    /// Annotated mainline ply.
+    pub ply: u32,
+    /// Canonical board FEN at `ply` validated via `chess_core::parse_fen`.
+    pub fen: String,
+    /// User annotation body.
+    pub body: String,
+    /// Last modification timestamp in milliseconds since Unix epoch.
+    #[serde(default)]
+    pub updated_at_epoch_ms: u64,
+}
+
+/// Persistent GM Studio offline pack state (`gm_offline_packs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GmOfflinePackSyncEntry {
+    /// Stable pack identifier (`"pack_romantic"`, ...).
+    pub pack_id: String,
+    /// Era wire identifier (`"romantic"`, ...).
+    pub era: String,
+    /// Display pack title.
+    pub title: String,
+    /// Number of games inside the pack.
+    pub game_count: u32,
+    /// Whether downloaded for offline browsing.
+    pub downloaded: bool,
+    /// Serialized storage footprint in bytes.
+    pub bytes_size: u64,
     /// Last modification timestamp in milliseconds since Unix epoch.
     #[serde(default)]
     pub updated_at_epoch_ms: u64,
@@ -98,6 +222,18 @@ pub struct StudioSyncPayload {
     /// Studio settings snapshot.
     #[serde(default)]
     pub settings: StudioSettingsSnapshot,
+    /// GM Studio game completion and prediction progress.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gm_game_progress: Vec<GmGameProgressSyncEntry>,
+    /// GM Studio bookmarked positions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gm_game_bookmarks: Vec<GmGameBookmarkSyncEntry>,
+    /// GM Studio personal game notes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gm_game_notes: Vec<GmGameNoteSyncEntry>,
+    /// GM Studio offline era pack download states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gm_offline_packs: Vec<GmOfflinePackSyncEntry>,
 }
 
 /// Versioned, checksum-authenticated local backup and optional sync bundle (`FR-09`).
@@ -149,6 +285,36 @@ fn fnv1a_64_hex(bytes: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
+fn merge_lww_vec<T: Clone + PartialEq>(
+    local: &[T],
+    incoming: Vec<T>,
+    conflicts: &mut usize,
+    key_fn: impl Fn(&T) -> &str,
+    ts_fn: impl Fn(&T) -> u64,
+) -> Vec<T> {
+    let mut map: BTreeMap<String, T> = local
+        .iter()
+        .cloned()
+        .map(|v| (key_fn(&v).to_owned(), v))
+        .collect();
+    for item in incoming {
+        let key = key_fn(&item).to_owned();
+        match map.get(&key) {
+            Some(existing) if existing != &item => {
+                *conflicts += 1;
+                if ts_fn(&item) >= ts_fn(existing) {
+                    map.insert(key, item);
+                }
+            }
+            Some(_) => {}
+            None => {
+                map.insert(key, item);
+            }
+        }
+    }
+    map.into_values().collect()
+}
+
 /// Validates optional sync URL: allows blank/None, `https://`, or loopback `http://127.0.0.1` / `http://localhost`.
 pub fn validate_sync_endpoint_url(raw_url: Option<&str>) -> Result<Option<String>, String> {
     let Some(trimmed) = raw_url.map(str::trim).filter(|s| !s.is_empty()) else {
@@ -169,6 +335,9 @@ pub fn validate_sync_endpoint_url(raw_url: Option<&str>) -> Result<Option<String
 }
 
 fn canonicalize_payload(mut payload: StudioSyncPayload) -> Result<StudioSyncPayload, String> {
+    payload.settings.app_theme_mode = normalize_app_theme_mode(&payload.settings.app_theme_mode);
+    payload.settings.onboarding_skill_level =
+        normalize_onboarding_skill_level(&payload.settings.onboarding_skill_level);
     payload.settings.sync_endpoint_url =
         validate_sync_endpoint_url(payload.settings.sync_endpoint_url.as_deref())?;
 
@@ -209,6 +378,36 @@ fn canonicalize_payload(mut payload: StudioSyncPayload) -> Result<StudioSyncPayl
         .telemetry_events
         .sort_by(|a, b| a.event_id.cmp(&b.event_id));
     payload.custom_repertoires.sort_by(|a, b| a.id.cmp(&b.id));
+
+    for b in &mut payload.gm_game_bookmarks {
+        if b.bookmark_id.trim().is_empty() || b.game_id.trim().is_empty() {
+            return Err("GM bookmark id/game_id cannot be empty".to_owned());
+        }
+        b.bookmark_id = b.bookmark_id.trim().to_owned();
+        b.game_id = b.game_id.trim().to_owned();
+        parse_fen(&b.fen)
+            .map_err(|e| format!("invalid GM bookmark FEN '{}': {e:?}", b.bookmark_id))?;
+    }
+    for n in &mut payload.gm_game_notes {
+        if n.note_id.trim().is_empty() || n.game_id.trim().is_empty() {
+            return Err("GM note id/game_id cannot be empty".to_owned());
+        }
+        n.note_id = n.note_id.trim().to_owned();
+        n.game_id = n.game_id.trim().to_owned();
+        parse_fen(&n.fen).map_err(|e| format!("invalid GM note FEN '{}': {e:?}", n.note_id))?;
+    }
+    payload
+        .gm_game_progress
+        .sort_by(|a, b| a.game_id.cmp(&b.game_id));
+    payload
+        .gm_game_bookmarks
+        .sort_by(|a, b| a.bookmark_id.cmp(&b.bookmark_id));
+    payload
+        .gm_game_notes
+        .sort_by(|a, b| a.note_id.cmp(&b.note_id));
+    payload
+        .gm_offline_packs
+        .sort_by(|a, b| a.pack_id.cmp(&b.pack_id));
 
     Ok(payload)
 }
@@ -417,6 +616,34 @@ pub fn verify_and_merge_sync_bundles(
         custom_repertoires: rep_map.into_values().collect(),
         saved_pgns: pgn_map.into_values().collect(),
         settings: merged_settings,
+        gm_game_progress: merge_lww_vec(
+            &local.gm_game_progress,
+            normalized_incoming.gm_game_progress,
+            &mut conflicts_resolved,
+            |p| &p.game_id,
+            |p| p.updated_at_epoch_ms,
+        ),
+        gm_game_bookmarks: merge_lww_vec(
+            &local.gm_game_bookmarks,
+            normalized_incoming.gm_game_bookmarks,
+            &mut conflicts_resolved,
+            |b| &b.bookmark_id,
+            |b| b.created_at_epoch_ms,
+        ),
+        gm_game_notes: merge_lww_vec(
+            &local.gm_game_notes,
+            normalized_incoming.gm_game_notes,
+            &mut conflicts_resolved,
+            |n| &n.note_id,
+            |n| n.updated_at_epoch_ms,
+        ),
+        gm_offline_packs: merge_lww_vec(
+            &local.gm_offline_packs,
+            normalized_incoming.gm_offline_packs,
+            &mut conflicts_resolved,
+            |k| &k.pack_id,
+            |k| k.updated_at_epoch_ms,
+        ),
     };
 
     let merged_bundle = export_verified_sync_bundle(

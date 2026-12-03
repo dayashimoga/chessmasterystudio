@@ -585,5 +585,137 @@ void main() {
         matchesGoldenFile('goldens/board_promotion_picker.png'),
       );
     });
+
+    testWidgets(
+      'castling, promotion pulse, undo restore deltas, rapid interrupts & promotion shortcuts leave 0 ghosts',
+      (WidgetTester tester) async {
+        // 1. Castling delta mid-flight + immediate interruption by Black response
+        final GameSessionController castleCtrl = GameSessionController(
+          bridge: bridge,
+        );
+        await castleCtrl.initialize(
+          fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1',
+        );
+        addTearDown(castleCtrl.dispose);
+
+        await tester.pumpWidget(
+          ChessMasteryStudioApp(
+            controller: castleCtrl,
+            initialAnimationSpeed: AnimationSpeedPreset.slowStudy,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final CommittedTransitionDto trCastle = await castleCtrl.submitMove(
+          'e1',
+          'g1',
+        );
+        final BoardAnimationPlan castlePlan = BoardAnimationPlan.fromTransition(
+          trCastle,
+        );
+        expect(castlePlan.slidesByPieceId.length, 2); // King e1->g1 + Rook h1->f1
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        // Interrupt mid-flight with Black queenside castling (e8->c8)
+        await castleCtrl.submitMove('e8', 'c8');
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('g1, white king'), findsOneWidget);
+        expect(find.bySemanticsLabel('f1, white rook'), findsOneWidget);
+        expect(find.bySemanticsLabel('c8, black king'), findsOneWidget);
+        expect(find.bySemanticsLabel('d8, black rook'), findsOneWidget);
+
+        // 2. Capture-Promotion delta mid-flight + Undo RestoredDeltaDto + Promotion keyboard shortcuts
+        final GameSessionController promoCtrl = GameSessionController(
+          bridge: bridge,
+        );
+        await promoCtrl.initialize(fen: '3n2k1/4P3/8/8/8/8/8/4K3 w - - 0 1');
+        addTearDown(promoCtrl.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: promoCtrl,
+                builder: (BuildContext context, _) {
+                  return Center(
+                    child: SizedBox.square(
+                      dimension: 400,
+                      child: ChessBoardView(
+                        snapshot: promoCtrl.snapshot!,
+                        transition: promoCtrl.lastTransition,
+                        allLegalMoves: promoCtrl.legalMoves,
+                        theme: BoardThemeRegistry.byPreset(
+                          BoardThemePreset.classic,
+                        ),
+                        animationSpeed: AnimationSpeedPreset.slowStudy,
+                        flipped: true,
+                        onMoveIntent: (
+                          String from,
+                          String to, {
+                          PieceKindDto? promotion,
+                        }) {
+                          promoCtrl.submitMove(from, to, promotion: promotion);
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Trigger capture-promotion picker (e7xd8) -> cancel with Escape -> re-open -> pick Bishop with KeyB
+        await tester.tap(find.bySemanticsLabel('e7, white pawn'));
+        await tester.pump();
+        await tester.tap(
+          find.bySemanticsLabel('d8, black knight, legal destination'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('promotion_picker_modal')),
+          findsOneWidget,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('promotion_picker_modal')),
+          findsNothing,
+        );
+
+        await tester.tap(find.bySemanticsLabel('e7, white pawn'));
+        await tester.pump();
+        await tester.tap(
+          find.bySemanticsLabel('d8, black knight, legal destination'),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+        await tester.pump();
+        // Mid-animation before 55% vs after 55% + clean settle with 0 ghosts
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pumpAndSettle();
+        expect(promoCtrl.lastTransition!.uci, 'e7d8b');
+        expect(find.bySemanticsLabel('d8, white bishop'), findsOneWidget);
+
+        // Undo mid-flight (exercises RestoredDeltaDto for captured knight) -> interrupts cleanly with Redo -> 0 ghosts remain
+        final CommittedTransitionDto trUndo = await promoCtrl.undo();
+        expect(
+          trUndo.deltas.whereType<RestoredDeltaDto>().length,
+          1,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        await promoCtrl.redo();
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('d8, white bishop'), findsOneWidget);
+        expect(
+          find.byType(VectorPieceWidget),
+          findsNWidgets(promoCtrl.snapshot!.pieces.length),
+        );
+      },
+    );
   });
 }

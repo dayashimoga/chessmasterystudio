@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:chess_mastery_studio/src/engine/engine_controller.dart';
 import 'package:chess_mastery_studio/src/engine/engine_models.dart';
 import 'package:chess_mastery_studio/src/engine/engine_service.dart';
+import 'package:chess_mastery_studio/src/engine/engine_service_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _resolveNativeLibraryPath() {
@@ -242,5 +243,33 @@ void main() {
       await controller.pollOnce();
       expect(controller.latestEvaluation, isNull);
     });
+
+    test(
+      'NativeEngineService exposes cross-platform discovery diagnostics cleanly',
+      () async {
+        final NativeEngineService nativeService = NativeEngineService(
+          nativeLibraryPath: _resolveNativeLibraryPath(),
+        );
+        final EngineDiscoveryReportDto report =
+            await nativeService.discoverDiagnostics(
+          candidates: const <String>[r'Z:\nonexistent\stockfish'],
+        );
+        expect(report.platform, isNotEmpty);
+        expect(report.arch, isNotEmpty);
+        expect(report.probedCandidates, isNotEmpty);
+        expect(report.guidance, isNotEmpty);
+
+        final EngineController nativeCtrl = EngineController(
+          service: nativeService,
+        );
+        addTearDown(nativeCtrl.dispose);
+        final EngineDiscoveryReportDto? ctrlReport =
+            await nativeCtrl.refreshDiagnostics(
+          candidates: const <String>[r'Z:\nonexistent\stockfish'],
+        );
+        expect(ctrlReport, isNotNull);
+        expect(ctrlReport!.guidance, isNotEmpty);
+      },
+    );
   });
 }

@@ -215,6 +215,32 @@ jobs:
           cargo install cargo-ndk --locked
       - name: Build Android JNI native studio_ffi libraries
         run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
+      - name: Build standalone GPLv3 Stockfish executables for Android (arm64-v8a & x86_64)
+        run: |
+          NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export PATH="$NDK_BIN:$PATH"
+          git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/stockfish-src
+          make -C /tmp/stockfish-src/src net
+          make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=armv8 COMP=ndk
+          "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
+          cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          chmod 0755 app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          make -C /tmp/stockfish-src/src clean
+          make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=x86-64 COMP=clang CXX="$NDK_BIN/x86_64-linux-android24-clang++"
+          "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
+          cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/x86_64/libstockfish.so
+          chmod 0755 app/android/app/src/main/jniLibs/x86_64/libstockfish.so
+          mkdir -p app/dist/android
+          cp /tmp/stockfish-src/Copying.txt app/dist/android/STOCKFISH_GPL3_COPYING.txt
+          cat <<'EOF' > app/dist/android/STOCKFISH_SOURCE_OFFER.txt
+Stockfish Chess Engine (GPL-3.0-only) Accompanying Redistribution Notice
+-------------------------------------------------------------------------
+The Android package bundles standalone unmodified Stockfish executables compiled
+strictly out-of-process behind the UCI stdin/stdout boundary (ADR-0002).
+Upstream source repository & tag: https://github.com/official-stockfish/Stockfish/tree/sf_17.1
+Full license text is included in STOCKFISH_GPL3_COPYING.txt alongside this release.
+EOF
+          rm -rf /tmp/stockfish-src
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

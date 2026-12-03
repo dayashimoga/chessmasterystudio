@@ -480,6 +480,115 @@ abstract final class BoardThemeRegistry {
     return _themes[preset]!;
   }
 
+  static BoardThemePreset presetByName(String? rawName) {
+    if (rawName == null || rawName.isEmpty) {
+      return BoardThemePreset.classic;
+    }
+    for (final BoardThemePreset p in BoardThemePreset.values) {
+      if (p.name == rawName) {
+        return p;
+      }
+    }
+    return BoardThemePreset.classic;
+  }
+
+  /// Adapts workspace & chrome surface colors cleanly to [targetBrightness]
+  /// while preserving WCAG 2.1 AA+ contrast ratios across every square and label.
+  static StudioBoardTheme adaptSurfaceBrightness(
+    StudioBoardTheme theme,
+    Brightness targetBrightness,
+  ) {
+    if (theme.brightness == targetBrightness) {
+      return theme;
+    }
+    if (targetBrightness == Brightness.dark) {
+      return theme
+          .copyWith(
+            workspaceBackground: const Color(0xFF13161B),
+            panelSurface: const Color(0xFF1E232B),
+            panelText: const Color(0xFFF1F5F9),
+            boardFrame: const Color(0xFF1C2129),
+            frameText: const Color(0xFFF1F5F9),
+            brightness: Brightness.dark,
+          )
+          .withWcagSafeForegrounds();
+    }
+    return theme
+        .copyWith(
+          workspaceBackground: const Color(0xFFF5F5F2),
+          panelSurface: const Color(0xFFFFFFFF),
+          panelText: const Color(0xFF1C2119),
+          boardFrame: const Color(0xFF2F3E28),
+          frameText: const Color(0xFFF4F6F0),
+          brightness: Brightness.light,
+        )
+        .withWcagSafeForegrounds();
+  }
+
+  /// Serializes core customized theme attributes so Theme Studio edits survive restarts.
+  static Map<String, dynamic> toOverrideMap(StudioBoardTheme theme) {
+    return <String, dynamic>{
+      'preset': theme.preset.name,
+      'light_square': theme.lightSquare.toARGB32(),
+      'dark_square': theme.darkSquare.toARGB32(),
+      'board_frame': theme.boardFrame.toARGB32(),
+      'frame_text': theme.frameText.toARGB32(),
+      'coord_on_light': theme.coordOnLight.toARGB32(),
+      'coord_on_dark': theme.coordOnDark.toARGB32(),
+      'last_move_tint': theme.lastMoveTint.toARGB32(),
+      'selected_square_tint': theme.selectedSquareTint.toARGB32(),
+      'legal_indicator': theme.legalIndicator.toARGB32(),
+      'check_ring': theme.checkRing.toARGB32(),
+      'preview_border': theme.previewBorder.toARGB32(),
+      'workspace_background': theme.workspaceBackground.toARGB32(),
+      'panel_surface': theme.panelSurface.toARGB32(),
+      'panel_text': theme.panelText.toARGB32(),
+      'brightness': theme.brightness == Brightness.dark ? 'dark' : 'light',
+      'piece_stroke_width': theme.pieceStrokeWidth,
+      'is_colorblind_safe': theme.isColorblindSafe,
+    };
+  }
+
+  /// Reconstructs a customized [StudioBoardTheme] cleanly from persisted JSON.
+  static StudioBoardTheme fromOverrideMap(Map<String, dynamic> json) {
+    final BoardThemePreset basePreset = presetByName(json['preset'] as String?);
+    final StudioBoardTheme base = byPreset(basePreset);
+    Color readColor(String key, Color fallback) {
+      final Object? raw = json[key];
+      return raw is int ? Color(raw) : fallback;
+    }
+
+    final String? bStr = json['brightness'] as String?;
+    final Brightness b =
+        bStr == 'dark' ? Brightness.dark : (bStr == 'light' ? Brightness.light : base.brightness);
+    return base
+        .copyWith(
+          lightSquare: readColor('light_square', base.lightSquare),
+          darkSquare: readColor('dark_square', base.darkSquare),
+          boardFrame: readColor('board_frame', base.boardFrame),
+          frameText: readColor('frame_text', base.frameText),
+          coordOnLight: readColor('coord_on_light', base.coordOnLight),
+          coordOnDark: readColor('coord_on_dark', base.coordOnDark),
+          lastMoveTint: readColor('last_move_tint', base.lastMoveTint),
+          selectedSquareTint:
+              readColor('selected_square_tint', base.selectedSquareTint),
+          legalIndicator: readColor('legal_indicator', base.legalIndicator),
+          checkRing: readColor('check_ring', base.checkRing),
+          previewBorder: readColor('preview_border', base.previewBorder),
+          workspaceBackground:
+              readColor('workspace_background', base.workspaceBackground),
+          panelSurface: readColor('panel_surface', base.panelSurface),
+          panelText: readColor('panel_text', base.panelText),
+          brightness: b,
+          pieceStrokeWidth:
+              (json['piece_stroke_width'] as num?)?.toDouble() ??
+                  base.pieceStrokeWidth,
+          isColorblindSafe:
+              json['is_colorblind_safe'] as bool? ?? base.isColorblindSafe,
+        )
+        .withWcagSafeForegrounds();
+  }
+
   static List<StudioBoardTheme> get all =>
       BoardThemePreset.values.map(byPreset).toList(growable: false);
 }

@@ -6,6 +6,7 @@ import '../board/board_arrows.dart';
 import '../board/board_theme.dart';
 import '../bridge/bridge_models.dart';
 import '../bridge/studio_bridge.dart';
+import '../storage/studio_database.dart';
 import 'curriculum_models.dart';
 import 'knowledge_explorer_widget.dart';
 
@@ -54,6 +55,7 @@ class LessonPlayerWidget extends StatefulWidget {
     required this.theme,
     required this.onPresentationChanged,
     this.bridge,
+    this.database,
     this.isLoading = false,
     this.loadError,
     this.onRetryLoad,
@@ -63,6 +65,7 @@ class LessonPlayerWidget extends StatefulWidget {
   final StudioBoardTheme theme;
   final ValueChanged<LessonBoardPresentation?> onPresentationChanged;
   final StudioBridge? bridge;
+  final StudioDatabase? database;
   final bool isLoading;
   final String? loadError;
   final VoidCallback? onRetryLoad;
@@ -128,11 +131,27 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
   @override
   void initState() {
     super.initState();
+    _loadPersistedCompletedModules();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _emitPresentation();
       }
     });
+  }
+
+  Future<void> _loadPersistedCompletedModules() async {
+    final StudioDatabase? db = widget.database;
+    if (db == null) return;
+    try {
+      final List<String> saved = await db.loadCompletedModuleIds();
+      if (!mounted || saved.isEmpty) return;
+      setState(() {
+        _completedModuleIds.addAll(saved);
+      });
+      if (_studyAtlas != null) {
+        await _ensureStudyAtlasLoaded(force: true);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -491,8 +510,18 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
         _completedModuleIds.add(state.moduleId);
       }
     });
-    if (eval.passed && _studyAtlas != null) {
-      await _ensureStudyAtlasLoaded(force: true);
+    if (eval.passed) {
+      final StudioDatabase? db = widget.database;
+      if (db != null) {
+        try {
+          final List<String> sortedIds = _completedModuleIds.toList(growable: false)
+            ..sort();
+          await db.saveCompletedModuleIds(sortedIds);
+        } catch (_) {}
+      }
+      if (_studyAtlas != null) {
+        await _ensureStudyAtlasLoaded(force: true);
+      }
     }
   }
 

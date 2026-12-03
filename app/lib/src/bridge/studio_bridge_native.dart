@@ -15,6 +15,7 @@ import '../openings/repertoire_models.dart';
 import '../play/play_models.dart';
 import '../review/review_models.dart';
 import '../storage/storage_models.dart';
+import '../video/video_models.dart';
 import 'bridge_models.dart';
 import 'studio_bridge.dart';
 
@@ -196,6 +197,7 @@ class NativeStudioBridge implements StudioBridge {
   late final _PayloadOnlyDart _rankAdaptiveQueue;
   late final _PayloadOnlyDart _exportSyncBundle;
   late final _PayloadOnlyDart _verifyAndMergeSyncBundle;
+  late final _PayloadOnlyDart _buildVideoRenderPlan;
 
   @override
   Future<void> ensureInitialized() async {
@@ -388,6 +390,10 @@ class NativeStudioBridge implements StudioBridge {
     _verifyAndMergeSyncBundle =
         lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
       'studio_ffi_verify_and_merge_sync_bundle',
+    );
+    _buildVideoRenderPlan =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_build_video_render_plan',
     );
   }
 
@@ -1214,11 +1220,19 @@ class NativeStudioBridge implements StudioBridge {
   Future<List<MasterGameEntryDto>> listMasterGames({
     String? query,
     String? theme,
+    MasterGameEraDto? era,
+    String? concept,
+    String? player,
+    String? opening,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
       'query': query,
       'theme': theme,
+      'era': era?.wireName,
+      'concept': concept,
+      'player': player,
+      'opening': opening,
     });
     final (ptr, len) = _NativeScratch.allocUtf8(payload);
     try {
@@ -1479,6 +1493,24 @@ class NativeStudioBridge implements StudioBridge {
       return decodeBridgeEnvelope(
         raw,
         (d) => SyncMergeReportDto.fromJson(d as Map<String, dynamic>),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
+  Future<VideoRenderPlanDto> buildVideoRenderPlan(
+    VideoRenderRequestDto request,
+  ) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(request.toJson());
+    final (ptr, len) = _NativeScratch.allocUtf8(jsonPayload);
+    try {
+      final raw = _consumeCString(_buildVideoRenderPlan(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) => VideoRenderPlanDto.fromJson(d as Map<String, dynamic>),
       );
     } finally {
       _NativeScratch.freePtr(ptr);

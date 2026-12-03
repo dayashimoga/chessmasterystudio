@@ -467,9 +467,11 @@ void main() {
 
       // Verify every built-in theme switches cleanly without overflow or error.
       for (final BoardThemePreset preset in BoardThemePreset.values) {
-        await tester.tap(
-          find.byKey(ValueKey<String>('theme_chip_${preset.name}')),
+        final Finder chip = find.byKey(
+          ValueKey<String>('theme_chip_${preset.name}'),
         );
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
         await tester.pump();
         expect(tester.takeException(), isNull);
       }

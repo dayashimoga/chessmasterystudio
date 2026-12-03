@@ -3,12 +3,73 @@
 library;
 
 import '../adaptive/adaptive_models.dart';
+import '../openings/master_games_models.dart';
 import '../openings/prep_notebook_models.dart';
 import '../openings/repertoire_models.dart';
 
+class VideoSettingsSnapshotDto {
+  const VideoSettingsSnapshotDto({
+    this.aspect = 'landscape16x9',
+    this.resolution = 'hd720p',
+    this.fps = 24,
+    this.msPerPly = 1200,
+    this.introMs = 1200,
+    this.outroMs = 1600,
+    this.includeArrows = true,
+    this.includeAnnotations = true,
+    this.writeCaptions = true,
+    this.soundPreset = 'woodThud',
+    this.updatedAtEpochMs = 0,
+  });
+
+  factory VideoSettingsSnapshotDto.fromJson(Map<String, dynamic> json) {
+    return VideoSettingsSnapshotDto(
+      aspect: json['aspect'] as String? ?? 'landscape16x9',
+      resolution: json['resolution'] as String? ?? 'hd720p',
+      fps: ((json['fps'] as num?)?.toInt() ?? 24).clamp(1, 60),
+      msPerPly: ((json['ms_per_ply'] as num?)?.toInt() ?? 1200).clamp(250, 10000),
+      introMs: ((json['intro_ms'] as num?)?.toInt() ?? 1200).clamp(0, 10000),
+      outroMs: ((json['outro_ms'] as num?)?.toInt() ?? 1600).clamp(0, 10000),
+      includeArrows: json['include_arrows'] as bool? ?? true,
+      includeAnnotations: json['include_annotations'] as bool? ?? true,
+      writeCaptions: json['write_captions'] as bool? ?? true,
+      soundPreset: json['sound_preset'] as String? ?? 'woodThud',
+      updatedAtEpochMs: (json['updated_at_epoch_ms'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'aspect': aspect,
+        'resolution': resolution,
+        'fps': fps,
+        'ms_per_ply': msPerPly,
+        'intro_ms': introMs,
+        'outro_ms': outroMs,
+        'include_arrows': includeArrows,
+        'include_annotations': includeAnnotations,
+        'write_captions': writeCaptions,
+        'sound_preset': soundPreset,
+        'updated_at_epoch_ms': updatedAtEpochMs,
+      };
+
+  final String aspect;
+  final String resolution;
+  final int fps;
+  final int msPerPly;
+  final int introMs;
+  final int outroMs;
+  final bool includeArrows;
+  final bool includeAnnotations;
+  final bool writeCaptions;
+  final String soundPreset;
+  final int updatedAtEpochMs;
+}
+
 class StudioSettingsSnapshotDto {
   const StudioSettingsSnapshotDto({
+    this.appThemeMode = 'system',
     this.themePreset = 'classic',
+    this.customThemeJson,
     this.pieceStyle = 'classicStaunton',
     this.coordinateMode = 'insideCorners',
     this.animationSpeed = 'normal',
@@ -16,12 +77,33 @@ class StudioSettingsSnapshotDto {
     this.soundEnabled = true,
     this.blindfoldHidePieces = false,
     this.syncEndpointUrl,
+    this.onboardingCompleted = false,
+    this.onboardingSkillLevel = 'intermediate',
+    this.videoDefaultsJson,
     this.updatedAtEpochMs = 0,
   });
 
   factory StudioSettingsSnapshotDto.fromJson(Map<String, dynamic> json) {
+    final String rawMode =
+        (json['app_theme_mode'] as String? ?? 'system').trim().toLowerCase();
+    final String normalizedMode = switch (rawMode) {
+      'light' => 'light',
+      'dark' => 'dark',
+      _ => 'system',
+    };
+    final String rawSkill =
+        (json['onboarding_skill_level'] as String? ?? 'intermediate')
+            .trim()
+            .toLowerCase();
+    final String normalizedSkill = switch (rawSkill) {
+      'beginner' => 'beginner',
+      'advanced' => 'advanced',
+      _ => 'intermediate',
+    };
     return StudioSettingsSnapshotDto(
+      appThemeMode: normalizedMode,
       themePreset: json['theme_preset'] as String? ?? 'classic',
+      customThemeJson: json['custom_theme_json'] as String?,
       pieceStyle: json['piece_style'] as String? ?? 'classicStaunton',
       coordinateMode: json['coordinate_mode'] as String? ?? 'insideCorners',
       animationSpeed: json['animation_speed'] as String? ?? 'normal',
@@ -29,12 +111,17 @@ class StudioSettingsSnapshotDto {
       soundEnabled: json['sound_enabled'] as bool? ?? true,
       blindfoldHidePieces: json['blindfold_hide_pieces'] as bool? ?? false,
       syncEndpointUrl: json['sync_endpoint_url'] as String?,
+      onboardingCompleted: json['onboarding_completed'] as bool? ?? false,
+      onboardingSkillLevel: normalizedSkill,
+      videoDefaultsJson: json['video_defaults_json'] as String?,
       updatedAtEpochMs: (json['updated_at_epoch_ms'] as num?)?.toInt() ?? 0,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+        'app_theme_mode': appThemeMode,
         'theme_preset': themePreset,
+        if (customThemeJson != null) 'custom_theme_json': customThemeJson,
         'piece_style': pieceStyle,
         'coordinate_mode': coordinateMode,
         'animation_speed': animationSpeed,
@@ -42,10 +129,15 @@ class StudioSettingsSnapshotDto {
         'sound_enabled': soundEnabled,
         'blindfold_hide_pieces': blindfoldHidePieces,
         if (syncEndpointUrl != null) 'sync_endpoint_url': syncEndpointUrl,
+        'onboarding_completed': onboardingCompleted,
+        'onboarding_skill_level': onboardingSkillLevel,
+        if (videoDefaultsJson != null) 'video_defaults_json': videoDefaultsJson,
         'updated_at_epoch_ms': updatedAtEpochMs,
       };
 
+  final String appThemeMode;
   final String themePreset;
+  final String? customThemeJson;
   final String pieceStyle;
   final String coordinateMode;
   final String animationSpeed;
@@ -53,6 +145,9 @@ class StudioSettingsSnapshotDto {
   final bool soundEnabled;
   final bool blindfoldHidePieces;
   final String? syncEndpointUrl;
+  final bool onboardingCompleted;
+  final String onboardingSkillLevel;
+  final String? videoDefaultsJson;
   final int updatedAtEpochMs;
 }
 
@@ -106,6 +201,10 @@ class StudioSyncPayloadDto {
     this.customRepertoires = const <OpeningRepertoireDto>[],
     this.savedPgns = const <SavedPgnEntryDto>[],
     this.settings = const StudioSettingsSnapshotDto(),
+    this.gmGameProgress = const <GmGameProgressDto>[],
+    this.gmGameBookmarks = const <GmGameBookmarkDto>[],
+    this.gmGameNotes = const <GmGameNoteDto>[],
+    this.gmOfflinePacks = const <GmOfflinePackDto>[],
   });
 
   factory StudioSyncPayloadDto.fromJson(Map<String, dynamic> json) {
@@ -137,6 +236,23 @@ class StudioSyncPayloadDto {
               json['settings'] as Map<String, dynamic>,
             )
           : const StudioSettingsSnapshotDto(),
+      gmGameProgress: (json['gm_game_progress'] as List<dynamic>? ?? const [])
+          .map((dynamic e) =>
+              GmGameProgressDto.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+      gmGameBookmarks:
+          (json['gm_game_bookmarks'] as List<dynamic>? ?? const [])
+              .map((dynamic e) =>
+                  GmGameBookmarkDto.fromJson(e as Map<String, dynamic>))
+              .toList(growable: false),
+      gmGameNotes: (json['gm_game_notes'] as List<dynamic>? ?? const [])
+          .map((dynamic e) =>
+              GmGameNoteDto.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
+      gmOfflinePacks: (json['gm_offline_packs'] as List<dynamic>? ?? const [])
+          .map((dynamic e) =>
+              GmOfflinePackDto.fromJson(e as Map<String, dynamic>))
+          .toList(growable: false),
     );
   }
 
@@ -151,6 +267,22 @@ class StudioSyncPayloadDto {
             .toList(growable: false),
         'saved_pgns': savedPgns.map((p) => p.toJson()).toList(growable: false),
         'settings': settings.toJson(),
+        if (gmGameProgress.isNotEmpty)
+          'gm_game_progress': gmGameProgress
+              .map((GmGameProgressDto g) => g.toJson())
+              .toList(growable: false),
+        if (gmGameBookmarks.isNotEmpty)
+          'gm_game_bookmarks': gmGameBookmarks
+              .map((GmGameBookmarkDto b) => b.toJson())
+              .toList(growable: false),
+        if (gmGameNotes.isNotEmpty)
+          'gm_game_notes': gmGameNotes
+              .map((GmGameNoteDto n) => n.toJson())
+              .toList(growable: false),
+        if (gmOfflinePacks.isNotEmpty)
+          'gm_offline_packs': gmOfflinePacks
+              .map((GmOfflinePackDto k) => k.toJson())
+              .toList(growable: false),
       };
 
   final List<FsrsCardStateDto> fsrsCards;
@@ -159,6 +291,10 @@ class StudioSyncPayloadDto {
   final List<OpeningRepertoireDto> customRepertoires;
   final List<SavedPgnEntryDto> savedPgns;
   final StudioSettingsSnapshotDto settings;
+  final List<GmGameProgressDto> gmGameProgress;
+  final List<GmGameBookmarkDto> gmGameBookmarks;
+  final List<GmGameNoteDto> gmGameNotes;
+  final List<GmOfflinePackDto> gmOfflinePacks;
 }
 
 StudyTelemetryEventDto _telemetryFromJson(Map<String, dynamic> json) {

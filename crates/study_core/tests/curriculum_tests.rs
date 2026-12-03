@@ -9,13 +9,15 @@ use study_core::{
     export_verified_sync_bundle, fsrs_retrievability, grade_memory_reconstruction,
     inspect_endgame_tablebase_offline, parse_verified_syzygy_tablebase_response,
     rank_adaptive_review_queue, recommend_fsrs_rating_from_attempt, sample_opponent_prep_pgn,
-    schedule_fsrs_review, search_master_games, validate_study_note, validate_sync_endpoint_url,
-    verify_and_merge_sync_bundles, verify_deep_calculation_tree, CalculationBranchInput,
-    CurriculumError, ExerciseOutcomeKind, ExerciseSession, FsrsCardState, FsrsParameters,
-    FsrsRating, GamePhaseBucket, ItemAttemptSummary, ItemKind, MemoryPiecePlacement,
-    RepertoireSide, ReviewPlyEvalInput, ReviewedMoveClassification, ReviewedSpecialTag,
-    SavedPgnEntry, StudioSettingsSnapshot, StudioSyncPayload, StudyNotebookNote,
-    StudyTelemetryEvent, SUPPORTED_SCHEMA_VERSION, SYNC_BUNDLE_SCHEMA_VERSION,
+    schedule_fsrs_review, search_master_games, search_master_games_filtered, validate_study_note,
+    validate_sync_endpoint_url, verify_and_merge_sync_bundles, verify_deep_calculation_tree,
+    CalculationBranchInput, CurriculumError, ExerciseOutcomeKind, ExerciseSession, FsrsCardState,
+    FsrsParameters, FsrsRating, GamePhaseBucket, GmGameBookmarkSyncEntry, GmGameNoteSyncEntry,
+    GmGameProgressSyncEntry, GmOfflinePackSyncEntry, ItemAttemptSummary, ItemKind, MasterGameEra,
+    MemoryPiecePlacement, RepertoireSide, ReviewPlyEvalInput, ReviewedMoveClassification,
+    ReviewedSpecialTag, SavedPgnEntry, StudioSettingsSnapshot, StudioSyncPayload,
+    StudyNotebookNote, StudyTelemetryEvent, VideoAspectPreset, VideoRenderRequest,
+    VideoResolutionPreset, SUPPORTED_SCHEMA_VERSION, SYNC_BUNDLE_SCHEMA_VERSION,
 };
 
 #[test]
@@ -891,14 +893,77 @@ fn master_games_archive_and_tablebase_honesty_work() {
         Ok(g) => g,
         Err(e) => panic!("builtin_master_games failed: {e}"),
     };
-    assert_eq!(all.len(), 3);
+    assert_eq!(all.len(), 18);
     assert_eq!(all[0].id, "morphy_opera_1858");
+    assert_eq!(all[0].era, MasterGameEra::Romantic);
     assert_eq!(
         all[0].moves.last().map(|m| m.move_san.as_str()),
         Some("Rd8#")
     );
-    assert_eq!(all[1].id, "lasker_bauer_1889");
-    assert_eq!(all[2].id, "lucena_rook_masterpiece");
+    assert!(all.iter().any(|g| g.id == "lasker_bauer_1889"));
+    assert!(all.iter().any(|g| g.id == "lucena_rook_masterpiece"));
+
+    // Verify all 5 eras are represented and every game carries verified metadata,
+    // prediction checkpoints, and explicit public-domain + instructional attribution.
+    for era in [
+        MasterGameEra::Romantic,
+        MasterGameEra::Classical,
+        MasterGameEra::Hypermodern,
+        MasterGameEra::SovietSchool,
+        MasterGameEra::ModernComputational,
+    ] {
+        let count = all.iter().filter(|g| g.era == era).count();
+        assert!(count >= 3, "era {era:?} has only {count} games");
+    }
+
+    let mut total_side_lines = 0usize;
+    for game in &all {
+        assert!(!game.eco.is_empty(), "{} missing ECO", game.id);
+        assert!(
+            !game.difficulty_tier.is_empty(),
+            "{} missing difficulty_tier",
+            game.id
+        );
+        assert!(!game.concepts.is_empty(), "{} missing concepts", game.id);
+        assert!(
+            game.source_attribution
+                .contains("instructional_illustration"),
+            "{} missing instructional_illustration provenance",
+            game.id
+        );
+        assert!(
+            !game.copyright_notice.is_empty(),
+            "{} missing copyright_notice",
+            game.id
+        );
+        assert!(
+            !game.prediction_points.is_empty(),
+            "{} missing prediction points",
+            game.id
+        );
+        for pred in &game.prediction_points {
+            assert_eq!(pred.hints.len(), 3, "{} pred hints len", game.id);
+            assert_eq!(pred.annotation_source, "instructional_illustration");
+            assert!(
+                chess_core::parse_fen(&pred.fen_before).is_ok(),
+                "{} pred fen invalid: {}",
+                game.id,
+                pred.fen_before
+            );
+            assert!(pred.ply >= 1 && pred.ply <= game.moves.len());
+            assert_eq!(pred.target_san, game.moves[pred.ply - 1].move_san);
+        }
+        for line in &game.side_lines {
+            assert_eq!(line.annotation_source, "instructional_illustration");
+            assert!(!line.steps.is_empty(), "{} empty side line", game.id);
+            assert!(chess_core::parse_fen(&line.anchor_fen).is_ok());
+            total_side_lines += 1;
+        }
+    }
+    assert!(
+        total_side_lines >= 4,
+        "expected >=4 RAV side lines across curated classics, got {total_side_lines}"
+    );
 
     let filtered = match search_master_games(Some("Morphy"), Some("back_rank")) {
         Ok(f) => f,
@@ -906,6 +971,21 @@ fn master_games_archive_and_tablebase_honesty_work() {
     };
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].id, "morphy_opera_1858");
+
+    // Structured era / concept / player / opening filters
+    let hypermodern = match search_master_games_filtered(
+        None,
+        None,
+        Some(MasterGameEra::Hypermodern),
+        Some("zugzwang"),
+        Some("Nimzowitsch"),
+        Some("E18"),
+    ) {
+        Ok(f) => f,
+        Err(e) => panic!("search_master_games_filtered failed: {e}"),
+    };
+    assert_eq!(hypermodern.len(), 1);
+    assert_eq!(hypermodern[0].id, "saemisch_nimzowitsch_1923");
 
     // 1. Offline FIDE-proven insufficient material: K+N vs K
     let insuff = match inspect_endgame_tablebase_offline("4k3/8/8/8/8/8/4N3/4K3 w - - 0 1") {
@@ -1157,6 +1237,26 @@ fn storage_sync_bundle_integrity_validation_and_conflict_merge_work() {
             updated_at_epoch_ms: 1000,
             ..StudioSettingsSnapshot::default()
         },
+        gm_game_progress: vec![GmGameProgressSyncEntry {
+            game_id: "morphy_opera_1858".to_owned(),
+            study_mode: "replay".to_owned(),
+            last_ply: 10,
+            completed: false,
+            prediction_attempts: 0,
+            prediction_correct: 0,
+            accuracy_pct: 0.0,
+            updated_at_epoch_ms: 1000,
+        }],
+        gm_game_bookmarks: vec![GmGameBookmarkSyncEntry {
+            bookmark_id: "bm_local".to_owned(),
+            game_id: "morphy_opera_1858".to_owned(),
+            ply: 19,
+            fen: start_fen.to_owned(),
+            label: "Nxb5".to_owned(),
+            created_at_epoch_ms: 1000,
+        }],
+        gm_game_notes: Vec::new(),
+        gm_offline_packs: Vec::new(),
     };
 
     let remote_payload = StudioSyncPayload {
@@ -1182,11 +1282,44 @@ fn storage_sync_bundle_integrity_validation_and_conflict_merge_work() {
         custom_repertoires: Vec::new(),
         saved_pgns: Vec::new(),
         settings: StudioSettingsSnapshot {
+            app_theme_mode: " DARK ".to_owned(),
             theme_preset: "wooden".to_owned(),
+            custom_theme_json: Some("{\"dark_square\":4280039005}".to_owned()),
             sync_endpoint_url: Some("https://sync.example.org/v1".to_owned()),
+            onboarding_completed: true,
+            onboarding_skill_level: " ADVANCED ".to_owned(),
+            video_defaults_json: Some("{\"aspect\":\"portrait9x16\",\"fps\":30}".to_owned()),
             updated_at_epoch_ms: 2500,
             ..StudioSettingsSnapshot::default()
         },
+        gm_game_progress: vec![GmGameProgressSyncEntry {
+            game_id: "morphy_opera_1858".to_owned(),
+            study_mode: "guess_move".to_owned(),
+            last_ply: 33,
+            completed: true,
+            prediction_attempts: 2,
+            prediction_correct: 2,
+            accuracy_pct: 100.0,
+            updated_at_epoch_ms: 2500,
+        }],
+        gm_game_bookmarks: Vec::new(),
+        gm_game_notes: vec![GmGameNoteSyncEntry {
+            note_id: "note_gm_remote".to_owned(),
+            game_id: "morphy_opera_1858".to_owned(),
+            ply: 31,
+            fen: start_fen.to_owned(),
+            body: "16. Qb8+ decoys the d7 knight".to_owned(),
+            updated_at_epoch_ms: 2500,
+        }],
+        gm_offline_packs: vec![GmOfflinePackSyncEntry {
+            pack_id: "pack_romantic".to_owned(),
+            era: "romantic".to_owned(),
+            title: "Romantic Classics Pack".to_owned(),
+            game_count: 3,
+            downloaded: true,
+            bytes_size: 10240,
+            updated_at_epoch_ms: 2500,
+        }],
     };
 
     let exported = match export_verified_sync_bundle("b_remote", "dev_b", 2500, remote_payload) {
@@ -1228,5 +1361,131 @@ fn storage_sync_bundle_integrity_validation_and_conflict_merge_work() {
     assert_eq!(merged.total_notes, 2);
     assert_eq!(merged.total_pgns, 1);
     assert_eq!(merged.merged_bundle.payload.settings.theme_preset, "wooden");
+    assert_eq!(merged.merged_bundle.payload.gm_game_progress.len(), 1);
+    assert!(merged.merged_bundle.payload.gm_game_progress[0].completed);
+    assert_eq!(merged.merged_bundle.payload.gm_game_bookmarks.len(), 1);
+    assert_eq!(merged.merged_bundle.payload.gm_game_notes.len(), 1);
+    assert_eq!(merged.merged_bundle.payload.gm_offline_packs.len(), 1);
+    assert_eq!(merged.merged_bundle.payload.settings.app_theme_mode, "dark");
+    assert!(merged.merged_bundle.payload.settings.onboarding_completed);
+    assert_eq!(
+        merged.merged_bundle.payload.settings.onboarding_skill_level,
+        "advanced"
+    );
+    assert_eq!(
+        merged
+            .merged_bundle
+            .payload
+            .settings
+            .video_defaults_json
+            .as_deref(),
+        Some("{\"aspect\":\"portrait9x16\",\"fps\":30}")
+    );
+    assert_eq!(
+        merged
+            .merged_bundle
+            .payload
+            .settings
+            .custom_theme_json
+            .as_deref(),
+        Some("{\"dark_square\":4280039005}")
+    );
     assert!(merged.conflicts_resolved >= 2);
+}
+
+#[test]
+fn video_render_plan_covers_initial_and_every_white_black_ply_with_castling_ep_and_promotion() {
+    // Exercises castling (O-O), annotations, checks, and captures across White & Black plies
+    let pgn = r#"[Event "Parity Verification"]
+[White "Alpha"]
+[Black "Beta"]
+[Result "1-0"]
+
+1. e4 e5 {Opening symmetry} 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O Nf6 5. c3 {Prepares central push} O-O 6. d4 exd4 7. cxd4 Bb6 8. Bxf7+ Kxf7 9. d5 Ne7 1-0"#;
+
+    let plan = match study_core::build_video_render_plan(&VideoRenderRequest {
+        pgn: pgn.to_owned(),
+        title: None,
+        aspect: VideoAspectPreset::Landscape16x9,
+        resolution: VideoResolutionPreset::FullHd1080p,
+        fps: 30,
+        ms_per_ply: 800,
+        intro_ms: 500,
+        outro_ms: 1200,
+        include_arrows: true,
+        include_annotations: true,
+        source_attribution: Some("Test Attribution".to_owned()),
+    }) {
+        Ok(p) => p,
+        Err(e) => panic!("build_video_render_plan failed: {e}"),
+    };
+
+    assert_eq!(plan.width, 1920);
+    assert_eq!(plan.height, 1080);
+    assert_eq!(plan.total_plies, 18);
+    assert_eq!(plan.frames.len(), 19);
+    assert_eq!(plan.frames[0].san, "Start");
+    assert_eq!(plan.frames[7].san, "O-O");
+    assert_eq!(
+        plan.frames[9].comment.as_deref(),
+        Some("Prepares central push")
+    );
+    assert_eq!(plan.frames[2].comment.as_deref(), Some("Opening symmetry"));
+    assert_eq!(plan.frames[1].arrow_from.as_deref(), Some("e2"));
+    assert_eq!(plan.frames[1].arrow_to.as_deref(), Some("e4"));
+    assert_eq!(plan.frames[15].san, "Bxf7+");
+    assert_eq!(plan.frames[15].checking_king_square.as_deref(), Some("g8"));
+    let frame_sum: u32 = plan.frames.iter().map(|f| f.frame_count).sum();
+    assert_eq!(plan.total_frames, frame_sum);
+    for (idx, frame) in plan.frames.iter().enumerate() {
+        assert_eq!(frame.ply, idx);
+        assert!(frame.core_snapshot.is_some());
+        assert!(chess_core::parse_fen(&frame.fen).is_ok());
+        if idx > 0 {
+            assert!(!frame.core_deltas.is_empty());
+        }
+    }
+
+    // Separate focused PGN exercising En Passant + Promotion explicitly
+    let ep_promo_pgn = r#"[Event "EP & Promo Parity"]
+[White "W"]
+[Black "B"]
+[Result "1-0"]
+
+1. e4 a6 2. e5 d5 3. exd6 {En passant capture} Nf6 4. dxc7 Qd7 5. cxb8=Q 1-0"#;
+    let ep_plan = match study_core::build_video_render_plan(&VideoRenderRequest {
+        pgn: ep_promo_pgn.to_owned(),
+        title: Some("EP + Promo".to_owned()),
+        aspect: VideoAspectPreset::Square1x1,
+        resolution: VideoResolutionPreset::Hd720p,
+        fps: 24,
+        ms_per_ply: 500,
+        intro_ms: 400,
+        outro_ms: 800,
+        include_arrows: true,
+        include_annotations: true,
+        source_attribution: None,
+    }) {
+        Ok(p) => p,
+        Err(e) => panic!("ep/promo video plan failed: {e}"),
+    };
+    assert_eq!(ep_plan.width, 720);
+    assert_eq!(ep_plan.height, 720);
+    assert_eq!(ep_plan.frames.len(), 10);
+    assert_eq!(ep_plan.frames[5].san, "exd6");
+    assert_eq!(ep_plan.frames[9].san, "cxb8=Q");
+    assert!(study_core::build_video_render_plan(&VideoRenderRequest {
+        pgn: "   ".to_owned(),
+        title: None,
+        aspect: VideoAspectPreset::Landscape16x9,
+        resolution: VideoResolutionPreset::Hd720p,
+        fps: 30,
+        ms_per_ply: 1000,
+        intro_ms: 500,
+        outro_ms: 1000,
+        include_arrows: true,
+        include_annotations: true,
+        source_attribution: None,
+    })
+    .is_err());
 }
