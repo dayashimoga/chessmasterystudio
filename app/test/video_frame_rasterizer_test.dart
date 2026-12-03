@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:chess_mastery_studio/src/board/board_theme.dart';
 import 'package:chess_mastery_studio/src/bridge/bridge_models.dart';
@@ -154,6 +155,51 @@ void main() {
             equals(plan.width * plan.height * 4),
           );
           expect(bufferAddresses.toSet().length, equals(1));
+        }
+      },
+    );
+
+    test(
+      'VideoCpuRasterizer (forceCpuRasterizer) renders distinct board, pieces, arrows & annotations across all aspect presets',
+      () async {
+        const String pgn = '''
+[Event "CPU Rasterizer Test"]
+[White "Reti"]
+[Black "Bogoljubow"]
+[Result "1-0"]
+
+1. Nf3 {Hypermodern flank control} Nf6 2. c4 e6 *
+''';
+        for (final VideoAspectPresetDto aspect
+            in VideoAspectPresetDto.values) {
+          final VideoRenderPlanDto plan = await bridge.buildVideoRenderPlan(
+            VideoRenderRequestDto(
+              pgn: pgn,
+              aspect: aspect,
+              resolution: VideoResolutionPresetDto.hd720p,
+              fps: 24,
+              msPerPly: 600,
+              includeArrows: true,
+              includeAnnotations: true,
+              sourceAttribution: 'CPU Rasterizer Verification',
+            ),
+          );
+          final VideoFrameRasterizer rasterizer = VideoFrameRasterizer();
+          final VideoRasterizedFrame frame = await rasterizer.rasterizePlyFrame(
+            plan: plan,
+            plySpec: plan.frames[1],
+            theme: BoardThemeRegistry.byPreset(BoardThemePreset.wooden),
+            forceCpuRasterizer: true,
+          );
+          final Uint8List rgba = frame.rgbaBytes;
+          final Set<int> distinctColors = <int>{};
+          for (int i = 0; i < rgba.lengthInBytes; i += 97 * 4) {
+            final int packed =
+                (rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2];
+            distinctColors.add(packed);
+          }
+          expect(distinctColors.length, greaterThan(10));
+          expect(rasterizer.totalBufferAllocations, equals(1));
         }
       },
     );

@@ -1,18 +1,71 @@
 import 'package:flutter/material.dart';
 
-/// Curated built-in board & workspace themes (`UI_UX_GUIDELINES.md` §5.1).
-enum BoardThemePreset {
-  classic('Classic'),
-  wooden('Wooden'),
-  marble('Marble'),
-  minimal('Minimal'),
-  dark('Dark'),
-  light('Light'),
-  highContrast('High Contrast'),
-  colorblindSafe('Colorblind Safe');
+/// Curated visual categories for browsing the 36 built-in board themes.
+enum BoardThemeCategory {
+  all('All Themes'),
+  tournament('Tournament & Wood'),
+  minimalAndStone('Stone & Minimal'),
+  darkAndNeon('Dark & Neon'),
+  editorialAndPastel('Pastel & Heritage'),
+  accessibility('High Contrast & Colorblind');
 
-  const BoardThemePreset(this.label);
+  const BoardThemeCategory(this.label);
   final String label;
+}
+
+/// Curated built-in board & workspace themes (`UI_UX_GUIDELINES.md` §5.1, `12.2.1`).
+enum BoardThemePreset {
+  // Original 8 core themes (exact enum names preserved for persisted settings & sync)
+  classic('Classic', BoardThemeCategory.tournament),
+  wooden('Wooden', BoardThemeCategory.tournament),
+  marble('Marble', BoardThemeCategory.minimalAndStone),
+  minimal('Minimal', BoardThemeCategory.minimalAndStone),
+  dark('Dark', BoardThemeCategory.darkAndNeon),
+  light('Light', BoardThemeCategory.minimalAndStone),
+  highContrast('High Contrast', BoardThemeCategory.accessibility),
+  colorblindSafe('Colorblind Safe', BoardThemeCategory.accessibility),
+
+  // Tournament & Wood additions (6)
+  tournamentGreen('Tournament Green', BoardThemeCategory.tournament),
+  mahogany('Mahogany', BoardThemeCategory.tournament),
+  cherryWood('Cherry Wood', BoardThemeCategory.tournament),
+  oakPark('Oak Park', BoardThemeCategory.tournament),
+  walnutBronze('Walnut Bronze', BoardThemeCategory.tournament),
+  teakChampionship('Teak Championship', BoardThemeCategory.tournament),
+
+  // Stone & Minimal additions (4)
+  carraraStone('Carrara Stone', BoardThemeCategory.minimalAndStone),
+  obsidianSlate('Obsidian Slate', BoardThemeCategory.minimalAndStone),
+  jadeMineral('Jade Mineral', BoardThemeCategory.minimalAndStone),
+  basaltSand('Basalt & Sand', BoardThemeCategory.minimalAndStone),
+
+  // Dark & Neon additions (7)
+  midnightBlue('Midnight Blue', BoardThemeCategory.darkAndNeon),
+  emeraldNight('Emerald Night', BoardThemeCategory.darkAndNeon),
+  cyberTeal('Cyber Teal', BoardThemeCategory.darkAndNeon),
+  amethystNight('Amethyst Night', BoardThemeCategory.darkAndNeon),
+  crimsonShadow('Crimson Shadow', BoardThemeCategory.darkAndNeon),
+  carbonGold('Carbon Gold', BoardThemeCategory.darkAndNeon),
+  velvetIndigo('Velvet Indigo', BoardThemeCategory.darkAndNeon),
+
+  // Pastel & Heritage additions (7)
+  sageMeadow('Sage Meadow', BoardThemeCategory.editorialAndPastel),
+  coralCoast('Coral Coast', BoardThemeCategory.editorialAndPastel),
+  lavenderMist('Lavender Mist', BoardThemeCategory.editorialAndPastel),
+  nordicFjord('Nordic Fjord', BoardThemeCategory.editorialAndPastel),
+  autumnAmber('Autumn Amber', BoardThemeCategory.editorialAndPastel),
+  oceanicBlue('Oceanic Blue', BoardThemeCategory.editorialAndPastel),
+  editorialNewsprint('Editorial Newsprint', BoardThemeCategory.editorialAndPastel),
+
+  // High Contrast & Colorblind additions (4)
+  deuteranopiaBlue('Deuteranopia Blue/Sand', BoardThemeCategory.accessibility),
+  tritanopiaRose('Tritanopia Rose/Ink', BoardThemeCategory.accessibility),
+  monochromeInk('Monochrome Ink', BoardThemeCategory.accessibility),
+  oledPureContrast('OLED Pure Contrast', BoardThemeCategory.accessibility);
+
+  const BoardThemePreset(this.label, this.category);
+  final String label;
+  final BoardThemeCategory category;
 }
 
 /// Optional subtle procedural surface finish for board squares.
@@ -32,7 +85,9 @@ enum CoordinateDisplayMode {
 /// Vector piece rendering style.
 enum VectorPieceStyle {
   classicStaunton('Classic Staunton'),
-  minimalGeometric('Minimal Geometric');
+  minimalGeometric('Minimal Geometric'),
+  modernNeo('Modern Neo'),
+  tournamentClub('Tournament Club');
 
   const VectorPieceStyle(this.label);
   final String label;
@@ -272,10 +327,68 @@ class StudioThemeContrastAudit {
       minOppositePieceContrastRatio >= 3.0;
 }
 
-/// Registry of all 8 built-in [`StudioBoardTheme`] presets.
+/// Registry of all 36 built-in [`StudioBoardTheme`] presets (`12.2.1`).
 abstract final class BoardThemeRegistry {
-  static const Map<BoardThemePreset, StudioBoardTheme> _themes = {
-    BoardThemePreset.classic: StudioBoardTheme(
+  static StudioBoardTheme _makeTheme({
+    required BoardThemePreset preset,
+    required Color lightSquare,
+    required Color darkSquare,
+    required Color boardFrame,
+    required Color previewBorder,
+    required Color workspaceBackground,
+    required Color panelSurface,
+    Color lastMoveTint = const Color(0x78F6F669),
+    Color selectedSquareTint = const Color(0x883B82F6),
+    Color legalIndicator = const Color(0x551F2937),
+    Color checkRing = const Color(0xFFD92D20),
+    Color whitePieceFill = const Color(0xFFFAFAFA),
+    Color whitePieceStroke = const Color(0xFF1A1D24),
+    Color whitePieceDetail = const Color(0xFF334155),
+    Color blackPieceFill = const Color(0xFF23272F),
+    Color blackPieceStroke = const Color(0xFF0B0D12),
+    Color blackPieceDetail = const Color(0xFFE5E7EB),
+    BoardSurfaceTexture texture = BoardSurfaceTexture.flat,
+    double pieceStrokeWidth = 1.6,
+    bool isColorblindSafe = false,
+    bool isHighContrast = false,
+  }) {
+    final bool isDarkSurface = panelSurface.computeLuminance() < 0.35;
+    return StudioBoardTheme(
+      preset: preset,
+      lightSquare: lightSquare,
+      darkSquare: darkSquare,
+      boardFrame: boardFrame,
+      frameText: StudioBoardTheme.bestForegroundFor(boardFrame),
+      coordOnLight: StudioBoardTheme.bestForegroundFor(lightSquare),
+      coordOnDark: StudioBoardTheme.bestForegroundFor(darkSquare),
+      lastMoveTint: lastMoveTint,
+      selectedSquareTint: selectedSquareTint,
+      legalIndicator: legalIndicator,
+      checkRing: checkRing,
+      previewBorder: previewBorder,
+      whitePieceFill: whitePieceFill,
+      whitePieceStroke: whitePieceStroke,
+      whitePieceDetail: whitePieceDetail,
+      blackPieceFill: blackPieceFill,
+      blackPieceStroke: blackPieceStroke,
+      blackPieceDetail: blackPieceDetail,
+      workspaceBackground: workspaceBackground,
+      panelSurface: panelSurface,
+      panelText: isDarkSurface
+          ? const Color(0xFFF1F5F9)
+          : const Color(0xFF14181F),
+      brightness: isDarkSurface ? Brightness.dark : Brightness.light,
+      texture: texture,
+      pieceStrokeWidth: pieceStrokeWidth,
+      isColorblindSafe: isColorblindSafe,
+      isHighContrast: isHighContrast,
+    ).withWcagSafeForegrounds();
+  }
+
+  static final Map<BoardThemePreset, StudioBoardTheme> _themes =
+      <BoardThemePreset, StudioBoardTheme>{
+    // Original 8 core themes (exact colors preserved for golden & sync compatibility)
+    BoardThemePreset.classic: const StudioBoardTheme(
       preset: BoardThemePreset.classic,
       lightSquare: Color(0xFFEEEED2),
       darkSquare: Color(0xFF537538),
@@ -299,7 +412,7 @@ abstract final class BoardThemeRegistry {
       panelText: Color(0xFF1C2119),
       brightness: Brightness.light,
     ),
-    BoardThemePreset.wooden: StudioBoardTheme(
+    BoardThemePreset.wooden: const StudioBoardTheme(
       preset: BoardThemePreset.wooden,
       lightSquare: Color(0xFFE8C89B),
       darkSquare: Color(0xFF8C582F),
@@ -324,7 +437,7 @@ abstract final class BoardThemeRegistry {
       brightness: Brightness.light,
       texture: BoardSurfaceTexture.woodGrain,
     ),
-    BoardThemePreset.marble: StudioBoardTheme(
+    BoardThemePreset.marble: const StudioBoardTheme(
       preset: BoardThemePreset.marble,
       lightSquare: Color(0xFFF1F2F4),
       darkSquare: Color(0xFF5A6977),
@@ -349,7 +462,7 @@ abstract final class BoardThemeRegistry {
       brightness: Brightness.light,
       texture: BoardSurfaceTexture.marbleVein,
     ),
-    BoardThemePreset.minimal: StudioBoardTheme(
+    BoardThemePreset.minimal: const StudioBoardTheme(
       preset: BoardThemePreset.minimal,
       lightSquare: Color(0xFFF6F7F9),
       darkSquare: Color(0xFF5C6779),
@@ -373,7 +486,7 @@ abstract final class BoardThemeRegistry {
       panelText: Color(0xFF181C22),
       brightness: Brightness.light,
     ),
-    BoardThemePreset.dark: StudioBoardTheme(
+    BoardThemePreset.dark: const StudioBoardTheme(
       preset: BoardThemePreset.dark,
       lightSquare: Color(0xFF7B8491),
       darkSquare: Color(0xFF333840),
@@ -397,7 +510,7 @@ abstract final class BoardThemeRegistry {
       panelText: Color(0xFFF1F5F9),
       brightness: Brightness.dark,
     ),
-    BoardThemePreset.light: StudioBoardTheme(
+    BoardThemePreset.light: const StudioBoardTheme(
       preset: BoardThemePreset.light,
       lightSquare: Color(0xFFFAF9F5),
       darkSquare: Color(0xFF5F6F82),
@@ -421,7 +534,7 @@ abstract final class BoardThemeRegistry {
       panelText: Color(0xFF111827),
       brightness: Brightness.light,
     ),
-    BoardThemePreset.highContrast: StudioBoardTheme(
+    BoardThemePreset.highContrast: const StudioBoardTheme(
       preset: BoardThemePreset.highContrast,
       lightSquare: Color(0xFFFFFFFF),
       darkSquare: Color(0xFF1B365D),
@@ -447,7 +560,7 @@ abstract final class BoardThemeRegistry {
       pieceStrokeWidth: 2.2,
       isHighContrast: true,
     ),
-    BoardThemePreset.colorblindSafe: StudioBoardTheme(
+    BoardThemePreset.colorblindSafe: const StudioBoardTheme(
       preset: BoardThemePreset.colorblindSafe,
       // Okabe-Ito derived sky/sand palette with strong luminance separation
       lightSquare: Color(0xFFF5EFE0),
@@ -456,11 +569,11 @@ abstract final class BoardThemeRegistry {
       frameText: Color(0xFFF5EFE0),
       coordOnLight: Color(0xFF1F364A),
       coordOnDark: Color(0xFFFFFFFF),
-      lastMoveTint: Color(0x88E69F00), // Okabe-Ito amber/orange
-      selectedSquareTint: Color(0x8856B4E9), // Okabe-Ito sky blue
-      legalIndicator: Color(0x88009E73), // Okabe-Ito bluish-green
-      checkRing: Color(0xFFD55E00), // Okabe-Ito vermilion
-      previewBorder: Color(0xFFCC79A7), // Okabe-Ito reddish-purple
+      lastMoveTint: Color(0x88E69F00),
+      selectedSquareTint: Color(0x8856B4E9),
+      legalIndicator: Color(0x88009E73),
+      checkRing: Color(0xFFD55E00),
+      previewBorder: Color(0xFFCC79A7),
       whitePieceFill: Color(0xFFFFFDF7),
       whitePieceStroke: Color(0xFF14181F),
       whitePieceDetail: Color(0xFF334155),
@@ -474,7 +587,319 @@ abstract final class BoardThemeRegistry {
       pieceStrokeWidth: 1.8,
       isColorblindSafe: true,
     ),
+
+    // ---- 28 Additional Curated & WCAG-Audited Presets (`12.2.1`) ----
+    // Tournament & Wood (6)
+    BoardThemePreset.tournamentGreen: _makeTheme(
+      preset: BoardThemePreset.tournamentGreen,
+      lightSquare: const Color(0xFFECECD0),
+      darkSquare: const Color(0xFF476F3C),
+      boardFrame: const Color(0xFF1F341A),
+      previewBorder: const Color(0xFF15803D),
+      workspaceBackground: const Color(0xFFF0F4EC),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.mahogany: _makeTheme(
+      preset: BoardThemePreset.mahogany,
+      lightSquare: const Color(0xFFF3DEC7),
+      darkSquare: const Color(0xFF7B3326),
+      boardFrame: const Color(0xFF3A150F),
+      previewBorder: const Color(0xFFB45309),
+      workspaceBackground: const Color(0xFFF5ECE6),
+      panelSurface: const Color(0xFFFDF9F6),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+    BoardThemePreset.cherryWood: _makeTheme(
+      preset: BoardThemePreset.cherryWood,
+      lightSquare: const Color(0xFFF8E5CF),
+      darkSquare: const Color(0xFF91442A),
+      boardFrame: const Color(0xFF491E12),
+      previewBorder: const Color(0xFFC2410C),
+      workspaceBackground: const Color(0xFFF8F0E8),
+      panelSurface: const Color(0xFFFFFFFF),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+    BoardThemePreset.oakPark: _makeTheme(
+      preset: BoardThemePreset.oakPark,
+      lightSquare: const Color(0xFFF2E2BD),
+      darkSquare: const Color(0xFF7C5E34),
+      boardFrame: const Color(0xFF3A2B15),
+      previewBorder: const Color(0xFF854D0E),
+      workspaceBackground: const Color(0xFFF4EFE4),
+      panelSurface: const Color(0xFFFDFBF6),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+    BoardThemePreset.walnutBronze: _makeTheme(
+      preset: BoardThemePreset.walnutBronze,
+      lightSquare: const Color(0xFFE7D3B5),
+      darkSquare: const Color(0xFF5E432C),
+      boardFrame: const Color(0xFF281C11),
+      previewBorder: const Color(0xFFF59E0B),
+      workspaceBackground: const Color(0xFF191512),
+      panelSurface: const Color(0xFF241E19),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+    BoardThemePreset.teakChampionship: _makeTheme(
+      preset: BoardThemePreset.teakChampionship,
+      lightSquare: const Color(0xFFEFD7B4),
+      darkSquare: const Color(0xFF6F4720),
+      boardFrame: const Color(0xFF33200D),
+      previewBorder: const Color(0xFFD97706),
+      workspaceBackground: const Color(0xFFF6EFE6),
+      panelSurface: const Color(0xFFFFFFFF),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+
+    // Stone & Minimal (4)
+    BoardThemePreset.carraraStone: _makeTheme(
+      preset: BoardThemePreset.carraraStone,
+      lightSquare: const Color(0xFFF4F6F8),
+      darkSquare: const Color(0xFF60707E),
+      boardFrame: const Color(0xFF242E38),
+      previewBorder: const Color(0xFF0369A1),
+      workspaceBackground: const Color(0xFFEFF2F5),
+      panelSurface: const Color(0xFFFFFFFF),
+      texture: BoardSurfaceTexture.marbleVein,
+    ),
+    BoardThemePreset.obsidianSlate: _makeTheme(
+      preset: BoardThemePreset.obsidianSlate,
+      lightSquare: const Color(0xFFD4DAE2),
+      darkSquare: const Color(0xFF323946),
+      boardFrame: const Color(0xFF141820),
+      previewBorder: const Color(0xFF60A5FA),
+      workspaceBackground: const Color(0xFF101319),
+      panelSurface: const Color(0xFF191E28),
+      texture: BoardSurfaceTexture.marbleVein,
+    ),
+    BoardThemePreset.jadeMineral: _makeTheme(
+      preset: BoardThemePreset.jadeMineral,
+      lightSquare: const Color(0xFFE4F0E9),
+      darkSquare: const Color(0xFF2E6B58),
+      boardFrame: const Color(0xFF14352B),
+      previewBorder: const Color(0xFF059669),
+      workspaceBackground: const Color(0xFFEEF5F1),
+      panelSurface: const Color(0xFFFFFFFF),
+      texture: BoardSurfaceTexture.marbleVein,
+    ),
+    BoardThemePreset.basaltSand: _makeTheme(
+      preset: BoardThemePreset.basaltSand,
+      lightSquare: const Color(0xFFECE5D8),
+      darkSquare: const Color(0xFF4C4F54),
+      boardFrame: const Color(0xFF202226),
+      previewBorder: const Color(0xFF0F766E),
+      workspaceBackground: const Color(0xFFF2EFE9),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+
+    // Dark & Neon (7)
+    BoardThemePreset.midnightBlue: _makeTheme(
+      preset: BoardThemePreset.midnightBlue,
+      lightSquare: const Color(0xFFC8D8EC),
+      darkSquare: const Color(0xFF223C66),
+      boardFrame: const Color(0xFF0D1B33),
+      previewBorder: const Color(0xFF38BDF8),
+      workspaceBackground: const Color(0xFF0B1324),
+      panelSurface: const Color(0xFF13203A),
+    ),
+    BoardThemePreset.emeraldNight: _makeTheme(
+      preset: BoardThemePreset.emeraldNight,
+      lightSquare: const Color(0xFFCDE5D6),
+      darkSquare: const Color(0xFF1F5841),
+      boardFrame: const Color(0xFF0B241A),
+      previewBorder: const Color(0xFF34D399),
+      workspaceBackground: const Color(0xFF0B1813),
+      panelSurface: const Color(0xFF12261F),
+    ),
+    BoardThemePreset.cyberTeal: _makeTheme(
+      preset: BoardThemePreset.cyberTeal,
+      lightSquare: const Color(0xFFC7EBF0),
+      darkSquare: const Color(0xFF155E75),
+      boardFrame: const Color(0xFF082F40),
+      previewBorder: const Color(0xFF22D3EE),
+      workspaceBackground: const Color(0xFF08141B),
+      panelSurface: const Color(0xFF10222D),
+      selectedSquareTint: const Color(0x8822D3EE),
+    ),
+    BoardThemePreset.amethystNight: _makeTheme(
+      preset: BoardThemePreset.amethystNight,
+      lightSquare: const Color(0xFFE0D5F5),
+      darkSquare: const Color(0xFF53338A),
+      boardFrame: const Color(0xFF22133E),
+      previewBorder: const Color(0xFFC084FC),
+      workspaceBackground: const Color(0xFF120D1F),
+      panelSurface: const Color(0xFF1C1430),
+    ),
+    BoardThemePreset.crimsonShadow: _makeTheme(
+      preset: BoardThemePreset.crimsonShadow,
+      lightSquare: const Color(0xFFF3D5D8),
+      darkSquare: const Color(0xFF7D2332),
+      boardFrame: const Color(0xFF330C13),
+      previewBorder: const Color(0xFFFB7185),
+      workspaceBackground: const Color(0xFF170B0E),
+      panelSurface: const Color(0xFF261217),
+    ),
+    BoardThemePreset.carbonGold: _makeTheme(
+      preset: BoardThemePreset.carbonGold,
+      lightSquare: const Color(0xFFE8DFC2),
+      darkSquare: const Color(0xFF3B3830),
+      boardFrame: const Color(0xFF161511),
+      previewBorder: const Color(0xFFFBBF24),
+      workspaceBackground: const Color(0xFF111110),
+      panelSurface: const Color(0xFF1C1B18),
+    ),
+    BoardThemePreset.velvetIndigo: _makeTheme(
+      preset: BoardThemePreset.velvetIndigo,
+      lightSquare: const Color(0xFFD7DBFA),
+      darkSquare: const Color(0xFF39428C),
+      boardFrame: const Color(0xFF181D47),
+      previewBorder: const Color(0xFF818CF8),
+      workspaceBackground: const Color(0xFF0F1226),
+      panelSurface: const Color(0xFF181D3A),
+    ),
+
+    // Pastel & Heritage (7)
+    BoardThemePreset.sageMeadow: _makeTheme(
+      preset: BoardThemePreset.sageMeadow,
+      lightSquare: const Color(0xFFF1F5EA),
+      darkSquare: const Color(0xFF4F7252),
+      boardFrame: const Color(0xFF253B27),
+      previewBorder: const Color(0xFF16A34A),
+      workspaceBackground: const Color(0xFFF4F7F1),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.coralCoast: _makeTheme(
+      preset: BoardThemePreset.coralCoast,
+      lightSquare: const Color(0xFFFDF0E8),
+      darkSquare: const Color(0xFF963F3B),
+      boardFrame: const Color(0xFF4A1D1B),
+      previewBorder: const Color(0xFFE11D48),
+      workspaceBackground: const Color(0xFFFCF3EF),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.lavenderMist: _makeTheme(
+      preset: BoardThemePreset.lavenderMist,
+      lightSquare: const Color(0xFFF3EFFB),
+      darkSquare: const Color(0xFF645093),
+      boardFrame: const Color(0xFF2D224A),
+      previewBorder: const Color(0xFF7C3AED),
+      workspaceBackground: const Color(0xFFF6F4FA),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.nordicFjord: _makeTheme(
+      preset: BoardThemePreset.nordicFjord,
+      lightSquare: const Color(0xFFEDF4F8),
+      darkSquare: const Color(0xFF3B6682),
+      boardFrame: const Color(0xFF1A3242),
+      previewBorder: const Color(0xFF0284C7),
+      workspaceBackground: const Color(0xFFF0F5F9),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.autumnAmber: _makeTheme(
+      preset: BoardThemePreset.autumnAmber,
+      lightSquare: const Color(0xFFFAF0DC),
+      darkSquare: const Color(0xFF8C5320),
+      boardFrame: const Color(0xFF42230A),
+      previewBorder: const Color(0xFFD97706),
+      workspaceBackground: const Color(0xFFF9F3EA),
+      panelSurface: const Color(0xFFFFFFFF),
+      texture: BoardSurfaceTexture.woodGrain,
+    ),
+    BoardThemePreset.oceanicBlue: _makeTheme(
+      preset: BoardThemePreset.oceanicBlue,
+      lightSquare: const Color(0xFFE6F2FA),
+      darkSquare: const Color(0xFF265C8A),
+      boardFrame: const Color(0xFF112D46),
+      previewBorder: const Color(0xFF0284C7),
+      workspaceBackground: const Color(0xFFEEF6FC),
+      panelSurface: const Color(0xFFFFFFFF),
+    ),
+    BoardThemePreset.editorialNewsprint: _makeTheme(
+      preset: BoardThemePreset.editorialNewsprint,
+      lightSquare: const Color(0xFFF6F2E7),
+      darkSquare: const Color(0xFF5D5952),
+      boardFrame: const Color(0xFF272522),
+      previewBorder: const Color(0xFF374151),
+      workspaceBackground: const Color(0xFFF2EDE0),
+      panelSurface: const Color(0xFFFCF9F2),
+    ),
+
+    // High Contrast & Colorblind (4)
+    BoardThemePreset.deuteranopiaBlue: _makeTheme(
+      preset: BoardThemePreset.deuteranopiaBlue,
+      lightSquare: const Color(0xFFFDF3D6),
+      darkSquare: const Color(0xFF18518A),
+      boardFrame: const Color(0xFF0A2744),
+      previewBorder: const Color(0xFF0284C7),
+      workspaceBackground: const Color(0xFFF5F3ED),
+      panelSurface: const Color(0xFFFFFFFF),
+      lastMoveTint: const Color(0x88E69F00),
+      selectedSquareTint: const Color(0x8856B4E9),
+      checkRing: const Color(0xFFD55E00),
+      pieceStrokeWidth: 1.9,
+      isColorblindSafe: true,
+    ),
+    BoardThemePreset.tritanopiaRose: _makeTheme(
+      preset: BoardThemePreset.tritanopiaRose,
+      lightSquare: const Color(0xFFF8EFF4),
+      darkSquare: const Color(0xFF7D2448),
+      boardFrame: const Color(0xFF3B0D20),
+      previewBorder: const Color(0xFF0D9488),
+      workspaceBackground: const Color(0xFFF7F2F5),
+      panelSurface: const Color(0xFFFFFFFF),
+      lastMoveTint: const Color(0x882DD4BF),
+      selectedSquareTint: const Color(0x880284C7),
+      checkRing: const Color(0xFFB91C1C),
+      pieceStrokeWidth: 1.9,
+      isColorblindSafe: true,
+    ),
+    BoardThemePreset.monochromeInk: _makeTheme(
+      preset: BoardThemePreset.monochromeInk,
+      lightSquare: const Color(0xFFFFFFFF),
+      darkSquare: const Color(0xFF424242),
+      boardFrame: const Color(0xFF0D0D0D),
+      previewBorder: const Color(0xFF111827),
+      workspaceBackground: const Color(0xFFF3F4F6),
+      panelSurface: const Color(0xFFFFFFFF),
+      pieceStrokeWidth: 2.0,
+      isHighContrast: true,
+      isColorblindSafe: true,
+    ),
+    BoardThemePreset.oledPureContrast: _makeTheme(
+      preset: BoardThemePreset.oledPureContrast,
+      lightSquare: const Color(0xFFF2F2F2),
+      darkSquare: const Color(0xFF1F242D),
+      boardFrame: const Color(0xFF000000),
+      previewBorder: const Color(0xFF38BDF8),
+      workspaceBackground: const Color(0xFF000000),
+      panelSurface: const Color(0xFF0D1117),
+      blackPieceFill: const Color(0xFF11141A),
+      blackPieceStroke: const Color(0xFFFFFFFF),
+      pieceStrokeWidth: 2.1,
+      isHighContrast: true,
+      isColorblindSafe: true,
+    ),
   };
+
+  /// Returns themes belonging to [category] (or all themes for [BoardThemeCategory.all]).
+  static List<StudioBoardTheme> byCategory(BoardThemeCategory category) {
+    if (category == BoardThemeCategory.all) return all;
+    return all
+        .where((StudioBoardTheme t) => t.preset.category == category)
+        .toList(growable: false);
+  }
+
+  /// Filters built-in themes cleanly by category and search query (`12.2.1`).
+  static List<StudioBoardTheme> search({
+    String query = '',
+    BoardThemeCategory category = BoardThemeCategory.all,
+  }) {
+    final String q = query.trim().toLowerCase();
+    return byCategory(category).where((StudioBoardTheme t) {
+      if (q.isEmpty) return true;
+      return t.preset.label.toLowerCase().contains(q) ||
+          t.preset.category.label.toLowerCase().contains(q);
+    }).toList(growable: false);
+  }
 
   static StudioBoardTheme byPreset(BoardThemePreset preset) {
     return _themes[preset]!;

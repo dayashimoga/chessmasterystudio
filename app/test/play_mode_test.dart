@@ -226,6 +226,7 @@ void main() {
           bridge: bridge,
           sessionController: session,
           engineController: engine,
+          opponentMode: PlayOpponentMode.stockfishOnly,
         );
         addTearDown(offlinePlayCtrl.dispose);
 
@@ -507,6 +508,107 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 50));
         });
         await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Built-In Tactician responds to 1. d4 offline with honest non-Stockfish provenance and active clocks',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final GameSessionController session = GameSessionController(
+          bridge: bridge,
+        );
+        await tester.runAsync(() => session.initialize());
+        addTearDown(session.dispose);
+
+        final _StubPlayEngineService missingStockfish = _StubPlayEngineService(
+          failConnect: true,
+        );
+        final EngineController engine = EngineController(
+          service: missingStockfish,
+          studioBridge: bridge,
+        );
+        addTearDown(engine.dispose);
+
+        // Default opponentMode is autoPreferStockfish: immediately falls back to Built-In Tactician offline.
+        final PlayModeController playCtrl = PlayModeController(
+          bridge: bridge,
+          sessionController: session,
+          engineController: engine,
+        );
+        addTearDown(playCtrl.dispose);
+        expect(
+          playCtrl.opponentMode,
+          equals(PlayOpponentMode.autoPreferStockfish),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StudioShell(
+                bridge: bridge,
+                controller: session,
+                engineController: engine,
+                playController: playCtrl,
+                initialTheme: BoardThemePreset.classic,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        await tester.tap(find.byKey(const ValueKey<String>('inspector_tab_play')));
+        await tester.pumpAndSettle();
+
+        final Finder startBtn = find.byKey(
+          const ValueKey<String>('play_start_button'),
+        );
+        await tester.ensureVisible(startBtn);
+        await tester.pump();
+        await tester.runAsync(() async {
+          await tester.tap(startBtn);
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        await tester.pumpAndSettle();
+
+        expect(playCtrl.isGameActive, isTrue);
+        expect(playCtrl.isUsingBuiltInOpponent, isTrue);
+        expect(playCtrl.clock.isRunning, isTrue);
+        expect(
+          find.textContaining('Built-In Tactician (Offline — Not Stockfish)'),
+          findsWidgets,
+        );
+
+        // Human plays 1. d4 -> Built-In Tactician responds legally as Black.
+        await tester.runAsync(() async {
+          await session.submitMove('d2', 'd4');
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        });
+        await tester.pumpAndSettle();
+
+        expect(session.history.length, equals(2));
+        expect(session.history.first.san, equals('d4'));
+        expect(session.snapshot?.sideToMove, equals(ChessColorDto.white));
+        expect(
+          playCtrl.lastOpponentSourceTag,
+          equals('builtin_offline_sparring'),
+        );
+        expect(
+          playCtrl.lastEngineMoveReason,
+          contains('Built-In Tactician (Offline — Not Stockfish)'),
+        );
+
+        // Takeback reverts both plies back to starting position.
+        await tester.runAsync(() => playCtrl.takeback());
+        await tester.pumpAndSettle();
+        expect(session.snapshot?.sideToMove, equals(ChessColorDto.white));
+        expect(
+          session.snapshot?.fen,
+          equals('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'),
+        );
+        expect(session.pgnMainlineSan, isEmpty);
       },
     );
   });

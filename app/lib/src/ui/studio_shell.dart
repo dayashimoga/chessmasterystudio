@@ -19,6 +19,7 @@ import '../board/board_animation_state.dart';
 import '../board/board_arrows.dart';
 import '../board/board_heatmap.dart';
 import '../board/board_theme.dart';
+import '../board/board_theme_picker.dart';
 import '../board/chess_board_widget.dart';
 import '../board/theme_studio_panel.dart';
 import '../bridge/bridge_models.dart';
@@ -267,6 +268,8 @@ class _StudioShellState extends State<StudioShell> {
   bool _curriculumLoading = false;
   String? _curriculumError;
   LessonBoardPresentation? _lessonPresentation;
+  String? _requestedLessonModuleId;
+  List<BoardArrowSpec> _coachArrows = const <BoardArrowSpec>[];
 
   GameSessionController? get _activeController =>
       widget.controller ?? _ownedController;
@@ -393,6 +396,61 @@ class _StudioShellState extends State<StudioShell> {
       _showingMasterGames = true;
     });
     unawaited(mg.ensureLoaded());
+  }
+
+  Future<void> _openRecommendedGmGame(String gameId) async {
+    final MasterGamesController mg = _ensureMasterGamesController();
+    setState(() {
+      _clearOverlays();
+      _showingMasterGames = true;
+    });
+    await mg.ensureLoaded();
+    if (!mounted) return;
+    await mg.selectGameById(gameId);
+  }
+
+  void _openAcademyTab({String? moduleId}) {
+    setState(() {
+      _clearOverlays();
+      _activeTab = _StudioPanelTab.learn;
+      _requestedLessonModuleId = moduleId;
+    });
+    unawaited(_ensureCurriculumLoaded());
+  }
+
+  void _openCoachTab() {
+    setState(() {
+      _clearOverlays();
+      _activeTab = _StudioPanelTab.coach;
+    });
+  }
+
+  void _openPlayTab() {
+    setState(() {
+      _clearOverlays();
+      _activeTab = _playController != null
+          ? _StudioPanelTab.play
+          : _StudioPanelTab.controls;
+    });
+  }
+
+  Future<void> _launchGuidedSimulation(String fen, String title) async {
+    final GameSessionController? controller = _activeController;
+    final PlayModeController? play = _playController;
+    if (controller == null) return;
+    setState(() {
+      _clearOverlays();
+      _coachArrows = const <BoardArrowSpec>[];
+      _activeTab = play != null
+          ? _StudioPanelTab.play
+          : _StudioPanelTab.controls;
+      _actionFeedback = 'Simulation active: $title';
+    });
+    if (play != null) {
+      await play.startNewGame(fen: fen);
+    } else {
+      await controller.initialize(fen: fen);
+    }
   }
 
   PrepNotebookController _ensurePrepNotebookController() {
@@ -651,6 +709,68 @@ class _StudioShellState extends State<StudioShell> {
       _clearOverlays();
       _showingWorkspaceHub = !wasOpen;
     });
+  }
+
+  Future<void> _openQuickThemePicker() async {
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDialogState) {
+            final StudioBoardTheme theme = _theme;
+            return AlertDialog(
+              key: const ValueKey<String>('quick_theme_picker_dialog'),
+              backgroundColor: theme.panelSurface,
+              title: Row(
+                children: <Widget>[
+                  Icon(Icons.palette_outlined, color: theme.previewBorder, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Board Themes & Piece Styles',
+                      style: TextStyle(
+                        color: theme.panelText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey<String>('quick_theme_picker_close'),
+                    icon: Icon(Icons.close, color: theme.panelText, size: 18),
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: BoardThemePicker(
+                    activeTheme: theme,
+                    selectedPreset: _selectedThemePreset,
+                    selectedPieceStyle: _pieceStyle,
+                    onPresetSelected: (BoardThemePreset preset) {
+                      setState(() {
+                        _selectedThemePreset = preset;
+                      });
+                      setDialogState(() {});
+                      unawaited(_themeController.setBoardPreset(preset));
+                    },
+                    onPieceStyleSelected: (VectorPieceStyle style) {
+                      setState(() {
+                        _pieceStyle = style;
+                      });
+                      setDialogState(() {});
+                      unawaited(_themeController.setPieceStyle(style));
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   AppThemeController get _themeController =>
@@ -1348,6 +1468,22 @@ class _StudioShellState extends State<StudioShell> {
                   actions: <Widget>[
                     IconButton(
                       key: const ValueKey<String>(
+                        'quick_theme_picker_button',
+                      ),
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      padding: const EdgeInsets.all(8),
+                      tooltip: 'Quick Board Theme & Piece Style (36 Themes)',
+                      onPressed: _openQuickThemePicker,
+                      icon: Icon(
+                        Icons.palette_outlined,
+                        color: theme.previewBorder,
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>(
                         'open_workspace_hub_appbar_button',
                       ),
                       constraints: const BoxConstraints(
@@ -1907,6 +2043,8 @@ class _StudioShellState extends State<StudioShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          _buildQuickLaunchBar(theme),
+          const SizedBox(height: 8),
           SingleChildScrollView(
             key: const ValueKey<String>('mobile_pinned_tab_strip'),
             scrollDirection: Axis.horizontal,
@@ -1993,9 +2131,10 @@ class _StudioShellState extends State<StudioShell> {
           ),
           const SizedBox(width: 16),
           Expanded(
-            child: _buildTrackedScrollBox(
-              scrollKey: 'tablet_${_activeWorkspaceViewKey()}',
-              child: _buildSideInspectorPanel(theme, snapshot),
+            child: _buildSideInspectorPanel(
+              theme,
+              snapshot,
+              scrollPrefix: 'tablet',
             ),
           ),
         ],
@@ -2070,9 +2209,10 @@ class _StudioShellState extends State<StudioShell> {
           const SizedBox(width: 24),
           SizedBox(
             width: panelWidth,
-            child: _buildTrackedScrollBox(
-              scrollKey: 'desktop_${_activeWorkspaceViewKey()}',
-              child: _buildSideInspectorPanel(theme, snapshot),
+            child: _buildSideInspectorPanel(
+              theme,
+              snapshot,
+              scrollPrefix: 'desktop',
             ),
           ),
         ],
@@ -2241,7 +2381,10 @@ class _StudioShellState extends State<StudioShell> {
         ? const <BoardArrowSpec>[]
         : (isLessonMode
               ? _lessonPresentation!.arrows
-              : _engineController.computeArrows());
+              : (_activeTab == _StudioPanelTab.coach &&
+                      _coachArrows.isNotEmpty)
+                  ? _coachArrows
+                  : _engineController.computeArrows());
     final Set<String> activeHighlights = !showHeatmap
         ? const <String>{}
         : (isLessonMode
@@ -2385,10 +2528,120 @@ class _StudioShellState extends State<StudioShell> {
     ];
   }
 
+  Widget _buildQuickLaunchBar(StudioBoardTheme theme) {
+    final List<
+        ({
+          String key,
+          IconData icon,
+          String label,
+          bool selected,
+          VoidCallback onTap,
+        })> actions = <
+        ({
+          String key,
+          IconData icon,
+          String label,
+          bool selected,
+          VoidCallback onTap,
+        })>[
+      if (_playController != null)
+        (
+          key: 'quick_nav_play',
+          icon: Icons.sports_esports_outlined,
+          label: 'Play AI',
+          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
+          onTap: _openPlayTab,
+        ),
+      (
+        key: 'quick_nav_academy',
+        icon: Icons.school_outlined,
+        label: 'Academy',
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
+        onTap: () => _openAcademyTab(),
+      ),
+      (
+        key: 'quick_nav_coach',
+        icon: Icons.psychology_outlined,
+        label: 'AI Coach',
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
+        onTap: _openCoachTab,
+      ),
+      (
+        key: 'quick_nav_gm_games',
+        icon: Icons.menu_book_outlined,
+        label: 'GM Classics',
+        selected: _showingMasterGames,
+        onTap: _openMasterGames,
+      ),
+      (
+        key: 'quick_nav_puzzles',
+        icon: Icons.insights_outlined,
+        label: 'Puzzles & DNA',
+        selected: _showingAdaptiveDashboard,
+        onTap: _openAdaptiveDashboard,
+      ),
+      (
+        key: 'quick_nav_video',
+        icon: Icons.movie_creation_outlined,
+        label: 'Video',
+        selected: _showingVideoStudio,
+        onTap: _openVideoStudio,
+      ),
+      (
+        key: 'quick_nav_themes',
+        icon: Icons.palette_outlined,
+        label: 'Themes',
+        selected: false,
+        onTap: _openQuickThemePicker,
+      ),
+    ];
+
+    return SingleChildScrollView(
+      key: const ValueKey<String>('quick_launch_bar'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: <Widget>[
+          for (int i = 0; i < actions.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(width: 6),
+            ActionChip(
+              key: ValueKey<String>(actions[i].key),
+              avatar: Icon(
+                actions[i].icon,
+                size: 15,
+                color: actions[i].selected
+                    ? theme.previewBorder
+                    : theme.panelText,
+              ),
+              label: Text(
+                actions[i].label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: theme.panelText,
+                  fontWeight:
+                      actions[i].selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+              backgroundColor: actions[i].selected
+                  ? theme.previewBorder.withValues(alpha: 0.22)
+                  : theme.workspaceBackground.withValues(alpha: 0.45),
+              side: BorderSide(
+                color: actions[i].selected
+                    ? theme.previewBorder
+                    : theme.panelText.withValues(alpha: 0.2),
+              ),
+              onPressed: actions[i].onTap,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildSideInspectorPanel(
     StudioBoardTheme theme,
-    BoardSnapshotDto snapshot,
-  ) {
+    BoardSnapshotDto snapshot, {
+    required String scrollPrefix,
+  }) {
     final GameSessionController? controller = _activeController;
     final bool hasSession = controller != null && controller.isInitialized;
 
@@ -2400,15 +2653,22 @@ class _StudioShellState extends State<StudioShell> {
         border: Border.all(color: theme.previewBorder.withValues(alpha: 0.35)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          _buildQuickLaunchBar(theme),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: _buildInspectorTabButtons(hasSession),
           ),
           const SizedBox(height: 12),
-          _buildInspectorActiveContent(theme, snapshot),
+          Expanded(
+            child: _buildTrackedScrollBox(
+              scrollKey: '${scrollPrefix}_${_activeWorkspaceViewKey()}',
+              child: _buildInspectorActiveContent(theme, snapshot),
+            ),
+          ),
         ],
       ),
     );
@@ -2608,6 +2868,23 @@ class _StudioShellState extends State<StudioShell> {
               highlightedSquares: _highlightedSquares,
               onHighlightSquares: (Set<String> squares) =>
                   setState(() => _highlightedSquares = squares),
+              onArrowsChanged: (List<BoardArrowSpec> arrows) =>
+                  setState(() => _coachArrows = arrows),
+              recommendedWeakMotif:
+                  (widget.adaptiveController ?? _ownedAdaptiveController)
+                      ?.profile
+                      ?.dominantWeaknessMotif,
+              dueAdaptiveCount:
+                  (widget.adaptiveController ?? _ownedAdaptiveController)
+                          ?.queue
+                          .length ??
+                      0,
+              onOpenRecommendedLesson: () => _openAcademyTab(),
+              onOpenRecommendedDrills: _openAdaptiveDashboard,
+              onOpenRecommendedGmGame: (String gameId) =>
+                  unawaited(_openRecommendedGmGame(gameId)),
+              onLaunchSimulation: (String fen, String title) =>
+                  unawaited(_launchGuidedSimulation(fen, title)),
               theme: theme,
               llmTransport: widget.llmTransport,
               onCommitMove: controller != null
@@ -2623,6 +2900,8 @@ class _StudioShellState extends State<StudioShell> {
               theme: theme,
               onOpenReview: _openPostGameReview,
               onOpenEngineManager: _openEngineManager,
+              onLaunchSimulation: (String fen, String title) =>
+                  unawaited(_launchGuidedSimulation(fen, title)),
             )
           else if (_activeTab == _StudioPanelTab.tree && controller != null)
             VariationTreePanelWidget(
@@ -2654,7 +2933,13 @@ class _StudioShellState extends State<StudioShell> {
               database: widget.database,
               isLoading: _curriculumLoading,
               loadError: _curriculumError,
+              requestedModuleId: _requestedLessonModuleId,
               onRetryLoad: () => _ensureCurriculumLoaded(force: true),
+              onOpenAdaptiveDrills: _openAdaptiveDashboard,
+              onOpenRecommendedGmGame: (String gameId) =>
+                  unawaited(_openRecommendedGmGame(gameId)),
+              onLaunchSimulation: (String fen, String title) =>
+                  unawaited(_launchGuidedSimulation(fen, title)),
               onPresentationChanged: (LessonBoardPresentation? presentation) {
                 if (mounted) {
                   setState(() => _lessonPresentation = presentation);
@@ -2831,79 +3116,23 @@ class _StudioShellState extends State<StudioShell> {
           }).toList(),
         ),
         const SizedBox(height: 16),
-        Text(
-          'Board Theme',
-          style: TextStyle(
-            color: theme.panelText,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: BoardThemeRegistry.all.map((StudioBoardTheme candidate) {
-            final bool selected = candidate.preset == _selectedThemePreset;
-            return ChoiceChip(
-              key: ValueKey<String>('theme_chip_${candidate.preset.name}'),
-              label: Text(candidate.preset.label),
-              selected: selected,
-              selectedColor: theme.previewBorder.withValues(alpha: 0.25),
-              labelStyle: TextStyle(
-                color: theme.panelText,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              ),
-              backgroundColor: theme.workspaceBackground,
-              side: BorderSide(
-                color: selected
-                    ? theme.previewBorder
-                    : theme.panelText.withValues(alpha: 0.25),
-              ),
-              onSelected: (_) {
-                setState(() {
-                  _selectedThemePreset = candidate.preset;
-                });
-                unawaited(_themeController.setBoardPreset(candidate.preset));
-              },
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Piece Style',
-          style: TextStyle(
-            color: theme.panelText,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: VectorPieceStyle.values.map((VectorPieceStyle style) {
-            final bool selected = style == _pieceStyle;
-            return ChoiceChip(
-              key: ValueKey<String>('piece_style_${style.name}'),
-              label: Text(style.label),
-              selected: selected,
-              selectedColor: theme.previewBorder.withValues(alpha: 0.25),
-              labelStyle: TextStyle(color: theme.panelText),
-              backgroundColor: theme.workspaceBackground,
-              side: BorderSide(
-                color: selected
-                    ? theme.previewBorder
-                    : theme.panelText.withValues(alpha: 0.25),
-              ),
-              onSelected: (_) {
-                setState(() {
-                  _pieceStyle = style;
-                });
-                unawaited(_themeController.setPieceStyle(style));
-              },
-            );
-          }).toList(),
+        BoardThemePicker(
+          activeTheme: theme,
+          selectedPreset: _selectedThemePreset,
+          selectedPieceStyle: _pieceStyle,
+          compact: true,
+          onPresetSelected: (BoardThemePreset preset) {
+            setState(() {
+              _selectedThemePreset = preset;
+            });
+            unawaited(_themeController.setBoardPreset(preset));
+          },
+          onPieceStyleSelected: (VectorPieceStyle style) {
+            setState(() {
+              _pieceStyle = style;
+            });
+            unawaited(_themeController.setPieceStyle(style));
+          },
         ),
         const SizedBox(height: 16),
         Text(

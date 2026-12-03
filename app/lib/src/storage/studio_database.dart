@@ -12,40 +12,67 @@ import '../openings/repertoire_models.dart';
 import 'storage_executor_native.dart'
     if (dart.library.js_interop) 'storage_executor_web.dart' as platform_exec;
 import 'storage_models.dart';
+import 'storage_web_kv_stub.dart'
+    if (dart.library.js_interop) 'storage_web_kv_web.dart' as web_kv;
+import 'web_store_backend.dart';
 
 /// Local-first SQLite (`drift`) database managing Chess Mastery Studio progress,
 /// FSRS spaced-repetition cards, Mistake DNA telemetry, Study Notebook, Opening
 /// Repertoires, PGN library, and persisted workspace preferences (`FR-09`).
 class StudioDatabase extends GeneratedDatabase {
-  StudioDatabase._(super.executor);
+  StudioDatabase._(super.executor, {WebStoreBackend? webStore})
+      : _webStore = webStore;
 
-  /// Opens the persistent platform SQLite (desktop/mobile) or IndexedDB-backed
-  /// WebDatabase (browser/PWA).
+  final WebStoreBackend? _webStore;
+
+  /// Opens the persistent platform SQLite (desktop/mobile) or browser `localStorage`
+  /// store (`WebStoreBackend` when `sql.js` is absent on Web/PWA).
   factory StudioDatabase.openPersistent({String? customPath}) {
+    final WebStoreBackend? ws =
+        web_kv.prefersWebKvStore ? WebStoreBackend(persistent: true) : null;
     return StudioDatabase._(
       platform_exec.createPlatformExecutor(customPath: customPath),
+      webStore: ws,
     );
   }
 
   /// Opens a direct single-isolate persistent SQLite file (safe in FakeAsync widget tests).
   factory StudioDatabase.openFile(String path) {
+    final WebStoreBackend? ws =
+        web_kv.prefersWebKvStore ? WebStoreBackend(persistent: true) : null;
     return StudioDatabase._(
       platform_exec.createPlatformExecutor(
         customPath: path,
         inBackground: false,
       ),
+      webStore: ws,
     );
   }
 
   /// Opens an isolated volatile in-memory SQLite database (ideal for tests).
   factory StudioDatabase.inMemory() {
+    final WebStoreBackend? ws =
+        web_kv.prefersWebKvStore ? WebStoreBackend(persistent: false) : null;
     return StudioDatabase._(
       platform_exec.createPlatformExecutor(inMemory: true),
+      webStore: ws,
+    );
+  }
+
+  /// Opens a pure-Dart Web-compatible volatile store directly (for cross-platform tests).
+  factory StudioDatabase.inMemoryWebStore() {
+    return StudioDatabase._(
+      platform_exec.createPlatformExecutor(inMemory: true),
+      webStore: WebStoreBackend(persistent: false),
     );
   }
 
   @override
   int get schemaVersion => 2;
+
+  @override
+  Future<void> close() =>
+      _webStore != null ? Future<void>.value() : super.close();
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -246,6 +273,7 @@ class StudioDatabase extends GeneratedDatabase {
 
   /// Executes `PRAGMA integrity_check` and returns `"ok"` on healthy DBs.
   Future<String> verifyIntegrity() async {
+    if (_webStore != null) return 'ok';
     try {
       final List<QueryRow> rows =
           await customSelect('PRAGMA integrity_check').get();
@@ -257,6 +285,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<Map<String, int>> tableCounts() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.tableCounts();
     Future<int> countTable(String name) async {
       final QueryRow row = await customSelect(
         'SELECT COUNT(*) AS cnt FROM $name',
@@ -280,6 +310,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<FsrsCardStateDto>> loadFsrsCards() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.fsrsCards.values.toList(growable: false)
+        ..sort((a, b) => a.cardId.compareTo(b.cardId));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM fsrs_cards ORDER BY card_id ASC',
     ).get();
@@ -303,6 +338,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertFsrsCard(FsrsCardStateDto card) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.fsrsCards[card.cardId] = card;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO fsrs_cards (
@@ -341,6 +382,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<StudyTelemetryEventDto>> loadTelemetryEvents() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.telemetryEvents.values.toList(growable: false)
+        ..sort((a, b) => a.eventId.compareTo(b.eventId));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM telemetry_events ORDER BY event_id ASC',
     ).get();
@@ -362,6 +408,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertTelemetryEvent(StudyTelemetryEventDto ev) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.telemetryEvents[ev.eventId] = ev;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO telemetry_events (
@@ -391,6 +443,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<StudyNotebookNoteDto>> loadStudyNotes() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.studyNotes.values.toList(growable: false)
+        ..sort((a, b) => a.id.compareTo(b.id));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM study_notes ORDER BY id ASC',
     ).get();
@@ -409,6 +466,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertStudyNote(StudyNotebookNoteDto note) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.studyNotes[note.id] = note;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO study_notes (id, title, fen, tag, body, line_pgn)
@@ -435,6 +498,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> deleteStudyNote(String id) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.studyNotes.remove(id);
+      ws.persist();
+      return;
+    }
     await customStatement(
       'DELETE FROM study_notes WHERE id = ?',
       <Object?>[id],
@@ -442,6 +511,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<OpeningRepertoireDto>> loadCustomRepertoires() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.customRepertoires.values.toList(growable: false)
+        ..sort((a, b) => a.id.compareTo(b.id));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM custom_repertoires ORDER BY id ASC',
     ).get();
@@ -466,6 +540,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertCustomRepertoire(OpeningRepertoireDto rep) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.customRepertoires[rep.id] = rep;
+      ws.persist();
+      return;
+    }
     final String nodesJson = jsonEncode(
       rep.nodes
           .map((RepertoireMoveNodeDto n) => n.toJson())
@@ -497,6 +577,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<SavedPgnEntryDto>> loadSavedPgns() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.savedPgns.values.toList(growable: false)
+        ..sort((a, b) => b.updatedAtEpochMs.compareTo(a.updatedAtEpochMs));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM saved_pgns ORDER BY updated_at_epoch_ms DESC, id ASC',
     ).get();
@@ -516,6 +601,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertSavedPgn(SavedPgnEntryDto pgn) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.savedPgns[pgn.id] = pgn;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO saved_pgns (id, title, white, black, result, pgn, updated_at_epoch_ms)
@@ -541,6 +632,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<StudioSettingsSnapshotDto> loadSettings() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.settings;
     final List<QueryRow> rows = await customSelect(
       'SELECT payload_json FROM app_settings WHERE settings_key = ?',
       variables: <Variable<Object>>[Variable.withString('default')],
@@ -555,6 +648,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveSettings(StudioSettingsSnapshotDto settings) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.settings = settings;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO app_settings (settings_key, payload_json, updated_at_epoch_ms)
@@ -609,12 +708,20 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<int?> loadAdaptiveDay() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.adaptiveDay;
     final Map<String, dynamic>? payload = await _readSettingsPayload('adaptive_state');
     final Object? raw = payload?['current_day'];
     return raw is num ? raw.toInt() : null;
   }
 
   Future<void> saveAdaptiveDay(int day) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.adaptiveDay = day;
+      ws.persist();
+      return;
+    }
     await _writeSettingsPayload(
       'adaptive_state',
       <String, dynamic>{'current_day': day},
@@ -622,6 +729,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<String>> loadCompletedModuleIds() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return List<String>.unmodifiable(ws.completedModuleIds);
     final Map<String, dynamic>? payload =
         await _readSettingsPayload('completed_modules');
     final Object? raw = payload?['module_ids'];
@@ -630,6 +739,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveCompletedModuleIds(List<String> moduleIds) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.completedModuleIds = moduleIds.toList(growable: true);
+      ws.persist();
+      return;
+    }
     await _writeSettingsPayload(
       'completed_modules',
       <String, dynamic>{'module_ids': moduleIds},
@@ -637,6 +752,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<EngineConfigDto> loadEngineConfig() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.engineConfig;
     final Map<String, dynamic>? decoded =
         await _readSettingsPayload('engine_config');
     if (decoded == null) {
@@ -650,6 +767,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveEngineConfig(EngineConfigDto config) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.engineConfig = config;
+      ws.persist();
+      return;
+    }
     await _writeSettingsPayload(
       'engine_config',
       config.toJson(),
@@ -658,6 +781,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<OnboardingStateDto> loadOnboardingState() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.onboarding;
     final Map<String, dynamic>? decoded =
         await _readSettingsPayload('onboarding_state');
     if (decoded == null) {
@@ -671,6 +796,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveOnboardingState(OnboardingStateDto state) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.onboarding = state;
+      ws.persist();
+      return;
+    }
     await _writeSettingsPayload(
       'onboarding_state',
       state.toJson(),
@@ -679,6 +810,10 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<Map<String, dynamic>>> loadCustomAdaptiveCatalog() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return List<Map<String, dynamic>>.unmodifiable(ws.customAdaptiveCatalog);
+    }
     final Map<String, dynamic>? payload =
         await _readSettingsPayload('adaptive_custom_catalog');
     final Object? raw = payload?['cards'];
@@ -687,6 +822,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveCustomAdaptiveCatalog(List<Map<String, dynamic>> cards) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.customAdaptiveCatalog = cards.toList(growable: true);
+      ws.persist();
+      return;
+    }
     await _writeSettingsPayload(
       'adaptive_custom_catalog',
       <String, dynamic>{'cards': cards},
@@ -694,6 +835,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<VideoSettingsSnapshotDto> loadVideoSettings() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.videoSettings;
     final List<QueryRow> rows = await customSelect(
       'SELECT payload_json FROM video_export_presets WHERE preset_key = ?',
       variables: <Variable<Object>>[Variable.withString('default')],
@@ -713,6 +856,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> saveVideoSettings(VideoSettingsSnapshotDto settings) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.videoSettings = settings;
+      ws.persist();
+      return;
+    }
     await customInsert(
       '''
       INSERT INTO video_export_presets (preset_key, payload_json, updated_at_epoch_ms)
@@ -730,6 +879,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<StudioSyncPayloadDto> loadFullPayload() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.loadFullPayload();
     final StudioSettingsSnapshotDto baseSettings = await loadSettings();
     final OnboardingStateDto onboarding = await loadOnboardingState();
     final List<QueryRow> videoRows = await customSelect(
@@ -784,6 +935,11 @@ class StudioDatabase extends GeneratedDatabase {
 
   /// Replaces local SQLite state atomically inside a Drift transaction.
   Future<void> replaceFullPayload(StudioSyncPayloadDto payload) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.replaceFullPayload(payload);
+      return;
+    }
     await transaction(() async {
       await customStatement('DELETE FROM fsrs_cards');
       await customStatement('DELETE FROM telemetry_events');
@@ -847,6 +1003,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> clearAllUserData() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.clearAll();
+      return;
+    }
     await transaction(() async {
       await customStatement('DELETE FROM fsrs_cards');
       await customStatement('DELETE FROM telemetry_events');
@@ -865,6 +1026,11 @@ class StudioDatabase extends GeneratedDatabase {
   // ── Subphase 7.1.1 GM Studio Study State CRUD ───────────────────────────
 
   Future<List<GmGameProgressDto>> loadGmGameProgressAll() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.gmProgress.values.toList(growable: false)
+        ..sort((a, b) => b.updatedAtEpochMs.compareTo(a.updatedAtEpochMs));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM gm_game_progress ORDER BY updated_at_epoch_ms DESC',
     ).get();
@@ -872,6 +1038,8 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<GmGameProgressDto?> loadGmGameProgress(String gameId) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) return ws.gmProgress[gameId];
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM gm_game_progress WHERE game_id = ? LIMIT 1',
       variables: <Variable<Object>>[Variable.withString(gameId)],
@@ -881,6 +1049,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertGmGameProgress(GmGameProgressDto entry) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmProgress[entry.gameId] = entry;
+      ws.persist();
+      return;
+    }
     await customStatement(
       '''
       INSERT INTO gm_game_progress (
@@ -923,7 +1097,20 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<GmGameBookmarkDto>> loadGmGameBookmarks({String? gameId}) async {
+    final WebStoreBackend? ws = _webStore;
     final bool filtered = gameId != null && gameId.trim().isNotEmpty;
+    if (ws != null) {
+      final Iterable<GmGameBookmarkDto> list = filtered
+          ? ws.gmBookmarks.values.where((b) => b.gameId == gameId)
+          : ws.gmBookmarks.values;
+      final List<GmGameBookmarkDto> sorted = list.toList(growable: false);
+      sorted.sort((a, b) => filtered
+          ? (a.ply != b.ply
+              ? a.ply.compareTo(b.ply)
+              : b.createdAtEpochMs.compareTo(a.createdAtEpochMs))
+          : b.createdAtEpochMs.compareTo(a.createdAtEpochMs));
+      return sorted;
+    }
     final List<QueryRow> rows = filtered
         ? await customSelect(
             'SELECT * FROM gm_game_bookmarks WHERE game_id = ? ORDER BY ply ASC, created_at_epoch_ms DESC',
@@ -947,6 +1134,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertGmGameBookmark(GmGameBookmarkDto entry) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmBookmarks[entry.bookmarkId] = entry;
+      ws.persist();
+      return;
+    }
     await customStatement(
       '''
       INSERT INTO gm_game_bookmarks (
@@ -971,6 +1164,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> deleteGmGameBookmark(String bookmarkId) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmBookmarks.remove(bookmarkId);
+      ws.persist();
+      return;
+    }
     await customStatement(
       'DELETE FROM gm_game_bookmarks WHERE bookmark_id = ?',
       <Object?>[bookmarkId],
@@ -978,7 +1177,20 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<GmGameNoteDto>> loadGmGameNotes({String? gameId}) async {
+    final WebStoreBackend? ws = _webStore;
     final bool filtered = gameId != null && gameId.trim().isNotEmpty;
+    if (ws != null) {
+      final Iterable<GmGameNoteDto> list = filtered
+          ? ws.gmNotes.values.where((n) => n.gameId == gameId)
+          : ws.gmNotes.values;
+      final List<GmGameNoteDto> sorted = list.toList(growable: false);
+      sorted.sort((a, b) => filtered
+          ? (a.ply != b.ply
+              ? a.ply.compareTo(b.ply)
+              : b.updatedAtEpochMs.compareTo(a.updatedAtEpochMs))
+          : b.updatedAtEpochMs.compareTo(a.updatedAtEpochMs));
+      return sorted;
+    }
     final List<QueryRow> rows = filtered
         ? await customSelect(
             'SELECT * FROM gm_game_notes WHERE game_id = ? ORDER BY ply ASC, updated_at_epoch_ms DESC',
@@ -1002,6 +1214,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertGmGameNote(GmGameNoteDto entry) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmNotes[entry.noteId] = entry;
+      ws.persist();
+      return;
+    }
     await customStatement(
       '''
       INSERT INTO gm_game_notes (
@@ -1026,6 +1244,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> deleteGmGameNote(String noteId) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmNotes.remove(noteId);
+      ws.persist();
+      return;
+    }
     await customStatement(
       'DELETE FROM gm_game_notes WHERE note_id = ?',
       <Object?>[noteId],
@@ -1033,6 +1257,11 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<List<GmOfflinePackDto>> loadGmOfflinePacks() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return ws.gmOfflinePacks.values.toList(growable: false)
+        ..sort((a, b) => a.packId.compareTo(b.packId));
+    }
     final List<QueryRow> rows = await customSelect(
       'SELECT * FROM gm_offline_packs ORDER BY pack_id ASC',
     ).get();
@@ -1052,6 +1281,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> upsertGmOfflinePack(GmOfflinePackDto entry) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmOfflinePacks[entry.packId] = entry;
+      ws.persist();
+      return;
+    }
     await customStatement(
       '''
       INSERT INTO gm_offline_packs (
@@ -1078,6 +1313,12 @@ class StudioDatabase extends GeneratedDatabase {
   }
 
   Future<void> deleteGmOfflinePack(String packId) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.gmOfflinePacks.remove(packId);
+      ws.persist();
+      return;
+    }
     await customStatement(
       'DELETE FROM gm_offline_packs WHERE pack_id = ?',
       <Object?>[packId],

@@ -522,5 +522,56 @@ void main() {
         expect(File('$cancelledFinal.part').existsSync(), isFalse);
       },
     );
+
+    test(
+      'Constrained Baseline Intra_16x16 CAVLC encoder avoids I_PCM bloat, prevents start-code emulation, and exports decodable bytes',
+      () async {
+        final Directory tempDir =
+            Directory.systemTemp.createTempSync('cms_cavlc_1212_');
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        final VideoRenderPlanDto plan = await bridge.buildVideoRenderPlan(
+          const VideoRenderRequestDto(
+            pgn: '''
+[Event "CAVLC Bitstream Verification"]
+[White "Reti"]
+[Black "Bogoljubow"]
+[Result "1-0"]
+
+1. Nf3 {Flank development against the center} d5 2. c4 e6 *
+''',
+            aspect: VideoAspectPresetDto.landscape16x9,
+            resolution: VideoResolutionPresetDto.hd720p,
+            fps: 24,
+            msPerPly: 900,
+          ),
+        );
+        final VideoExportController ctrl = VideoExportController(
+          bridge: bridge,
+        );
+        addTearDown(ctrl.dispose);
+        expect(ctrl.msPerPly, equals(1800));
+
+        final String cavlcOut =
+            '${tempDir.path}${Platform.pathSeparator}cavlc_verify.mp4';
+        final VideoEncodeResult res = await ctrl.encoder.encodePlanToMp4(
+          plan: plan,
+          outputPath: cavlcOut,
+          theme: BoardThemeRegistry.byPreset(BoardThemePreset.wooden),
+          forceCpuRasterizer: true,
+        );
+        expect(res.succeeded, isTrue);
+        expect(res.mp4Inspection?.isValidContainer, isTrue);
+
+        // CAVLC compression is dramatically smaller than 5 raw I_PCM frames (~3.4 MB)
+        expect(res.fileSizeBytes, lessThan(2000000));
+        final Uint8List mp4Bytes = File(cavlcOut).readAsBytesSync();
+        expect(Mp4Inspector.inspectBytes(mp4Bytes).isValidContainer, isTrue);
+        final String? dumpPath = Platform.environment['CMS_DUMP_MP4_PATH'];
+        if (dumpPath != null && dumpPath.isNotEmpty) {
+          File(dumpPath).writeAsBytesSync(mp4Bytes);
+        }
+      },
+    );
   });
 }

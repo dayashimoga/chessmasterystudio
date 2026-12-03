@@ -9,6 +9,7 @@ import '../bridge/studio_bridge.dart';
 import '../storage/studio_database.dart';
 import 'curriculum_models.dart';
 import 'knowledge_explorer_widget.dart';
+import 'learning_path_models.dart';
 
 /// Guided lesson or interactive exercise board snapshot, animated transition,
 /// legal move targets, arrows, and highlights.
@@ -59,6 +60,10 @@ class LessonPlayerWidget extends StatefulWidget {
     this.isLoading = false,
     this.loadError,
     this.onRetryLoad,
+    this.requestedModuleId,
+    this.onOpenAdaptiveDrills,
+    this.onOpenRecommendedGmGame,
+    this.onLaunchSimulation,
   });
 
   final List<CompiledCurriculumModuleDto> modules;
@@ -69,6 +74,10 @@ class LessonPlayerWidget extends StatefulWidget {
   final bool isLoading;
   final String? loadError;
   final VoidCallback? onRetryLoad;
+  final String? requestedModuleId;
+  final VoidCallback? onOpenAdaptiveDrills;
+  final ValueChanged<String>? onOpenRecommendedGmGame;
+  final void Function(String fen, String title)? onLaunchSimulation;
 
   @override
   State<LessonPlayerWidget> createState() => _LessonPlayerWidgetState();
@@ -76,6 +85,7 @@ class LessonPlayerWidget extends StatefulWidget {
 
 class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
   int _selectedModuleIndex = 0;
+  AcademyStage? _selectedStage;
   _LessonSubMode _subMode = _LessonSubMode.guidedDemo;
 
   // Guided Demo state
@@ -166,7 +176,18 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
       _disposeActiveExerciseQuietly();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _emitPresentation();
+          if (widget.requestedModuleId != null) {
+            _openModuleById(widget.requestedModuleId!);
+          } else {
+            _emitPresentation();
+          }
+        }
+      });
+    } else if (widget.requestedModuleId != null &&
+        widget.requestedModuleId != oldWidget.requestedModuleId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.requestedModuleId != null) {
+          _openModuleById(widget.requestedModuleId!);
         }
       });
     }
@@ -316,7 +337,45 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
       (CompiledCurriculumModuleDto m) => m.moduleId == moduleId,
     );
     if (idx < 0) return;
+    if (_selectedStage != null &&
+        !_selectedStage!.containsTier(widget.modules[idx].tier)) {
+      _selectedStage = AcademyStage.forTier(widget.modules[idx].tier);
+    }
     _selectModule(idx);
+  }
+
+  void _selectStage(AcademyStage? stage) {
+    final int firstMatchingIdx = stage == null
+        ? 0
+        : widget.modules.indexWhere(
+            (CompiledCurriculumModuleDto m) => stage.containsTier(m.tier),
+          );
+    setState(() {
+      _selectedStage = stage;
+    });
+    if (stage != null &&
+        firstMatchingIdx >= 0 &&
+        (_activeModule == null || !stage.containsTier(_activeModule!.tier))) {
+      _selectModule(firstMatchingIdx);
+    }
+  }
+
+  void _continueNextRecommendedModule() {
+    final AcademyStage? filter = _selectedStage;
+    int nextIdx = widget.modules.indexWhere(
+      (CompiledCurriculumModuleDto m) =>
+          (filter == null || filter.containsTier(m.tier)) &&
+          !_completedModuleIds.contains(m.moduleId),
+    );
+    if (nextIdx < 0) {
+      nextIdx = widget.modules.indexWhere(
+        (CompiledCurriculumModuleDto m) =>
+            filter == null || filter.containsTier(m.tier),
+      );
+    }
+    if (nextIdx >= 0) {
+      _selectModule(nextIdx);
+    }
   }
 
   Future<void> _openTrainerDrill(int moduleIndex, int exerciseIndex) async {
@@ -654,22 +713,35 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
             style: TextStyle(color: widget.theme.panelText, fontSize: 12),
           )
         else ...<Widget>[
+          _buildAcademyLearningPathCard(module),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: <Widget>[
               for (int i = 0; i < widget.modules.length; i++)
-                ChoiceChip(
-                  key: ValueKey<String>(
-                    'learn_module_${widget.modules[i].moduleId}',
+                if (_selectedStage == null ||
+                    _selectedStage!.containsTier(widget.modules[i].tier))
+                  ChoiceChip(
+                    key: ValueKey<String>(
+                      'learn_module_${widget.modules[i].moduleId}',
+                    ),
+                    avatar: _completedModuleIds.contains(
+                      widget.modules[i].moduleId,
+                    )
+                        ? const Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: Color(0xFF16A34A),
+                          )
+                        : null,
+                    label: Text(
+                      'T${widget.modules[i].tier}: ${widget.modules[i].title}',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    selected: i == _selectedModuleIndex,
+                    onSelected: (_) => _selectModule(i),
                   ),
-                  label: Text(
-                    'T${widget.modules[i].tier}: ${widget.modules[i].title}',
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                  selected: i == _selectedModuleIndex,
-                  onSelected: (_) => _selectModule(i),
-                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -747,6 +819,161 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
             ),
         ],
       ],
+    );
+  }
+
+  Widget _buildAcademyLearningPathCard(CompiledCurriculumModuleDto activeModule) {
+    final AcademyStage activeStage =
+        _selectedStage ?? AcademyStage.forTier(activeModule.tier);
+    final int totalModules = widget.modules.length;
+    final int completedCount = widget.modules
+        .where(
+          (CompiledCurriculumModuleDto m) =>
+              _completedModuleIds.contains(m.moduleId),
+        )
+        .length;
+    final double progress =
+        totalModules == 0 ? 0.0 : completedCount / totalModules;
+
+    return Container(
+      key: const ValueKey<String>('academy_learning_path_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: widget.theme.workspaceBackground.withValues(alpha: 0.34),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: widget.theme.previewBorder.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                Icons.route_rounded,
+                size: 16,
+                color: widget.theme.previewBorder,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Beginner -> GM Academy Path ($completedCount/$totalModules mastered)',
+                  style: TextStyle(
+                    color: widget.theme.panelText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                key: const ValueKey<String>('academy_continue_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: _continueNextRecommendedModule,
+                icon: const Icon(Icons.play_arrow_rounded, size: 15),
+                label: const Text('Continue', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor:
+                  widget.theme.panelText.withValues(alpha: 0.12),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                widget.theme.previewBorder,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              ChoiceChip(
+                key: const ValueKey<String>('academy_stage_all'),
+                label: Text(
+                  'All ($totalModules)',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                selected: _selectedStage == null,
+                onSelected: (_) => _selectStage(null),
+              ),
+              for (final AcademyStage stage in AcademyStage.values)
+                ChoiceChip(
+                  key: ValueKey<String>('academy_stage_${stage.id}'),
+                  label: Text(
+                    '${stage.stageNumber}. ${stage.shortLabel}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  selected: _selectedStage == stage,
+                  onSelected: (_) => _selectStage(stage),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${activeStage.title} (${activeStage.tierRangeLabel}): ${activeStage.summary}',
+            style: TextStyle(
+              color: widget.theme.panelText.withValues(alpha: 0.85),
+              fontSize: 11.5,
+            ),
+          ),
+          if (widget.onOpenRecommendedGmGame != null ||
+              widget.onOpenAdaptiveDrills != null ||
+              widget.onLaunchSimulation != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                if (widget.onLaunchSimulation != null)
+                  ActionChip(
+                    key: const ValueKey<String>('academy_open_sim_button'),
+                    avatar: const Icon(Icons.sports_esports_outlined, size: 14),
+                    label: Text(
+                      'Simulate: ${activeStage.simulationTitle}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => widget.onLaunchSimulation!(
+                      activeStage.simulationFen,
+                      activeStage.simulationTitle,
+                    ),
+                  ),
+                if (widget.onOpenRecommendedGmGame != null)
+                  ActionChip(
+                    key: const ValueKey<String>('academy_open_gm_button'),
+                    avatar: const Icon(Icons.menu_book_outlined, size: 14),
+                    label: Text(
+                      'GM Classic: ${activeStage.recommendedGmLabel.split('(').first.trim()}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => widget.onOpenRecommendedGmGame!(
+                      activeStage.recommendedGmGameId,
+                    ),
+                  ),
+                if (widget.onOpenAdaptiveDrills != null)
+                  ActionChip(
+                    key: const ValueKey<String>('academy_open_drills_button'),
+                    avatar: const Icon(Icons.insights_outlined, size: 14),
+                    label: const Text(
+                      'Practice FSRS Puzzles',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    onPressed: widget.onOpenAdaptiveDrills!,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 

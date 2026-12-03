@@ -387,6 +387,22 @@ pub unsafe extern "C" fn studio_ffi_select_style_move(
     to_cstring_raw(json)
 }
 
+/// Selects a deterministic, FIDE-legal built-in computer sparring move (explicitly tagged non-Stockfish).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 JSON bytes (`BuiltinSparringRequest`).
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_select_sparring_move(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => engine_service::handle_select_sparring_move(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
 /// Returns the active variation tree snapshot for `session_id`.
 #[no_mangle]
 pub extern "C" fn studio_ffi_get_variation_tree(session_id: u64) -> *mut c_char {
@@ -1192,6 +1208,16 @@ pub extern "C" fn studio_wasm_evaluate_gm_workflow(payload_ptr: u32, payload_len
 pub extern "C" fn studio_wasm_select_style_move(payload_ptr: u32, payload_len: u32) -> u32 {
     let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
         Ok(payload) => engine_service::handle_select_style_move(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: selects a deterministic FIDE-legal built-in offline sparring move.
+#[no_mangle]
+pub extern "C" fn studio_wasm_select_sparring_move(payload_ptr: u32, payload_len: u32) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => engine_service::handle_select_sparring_move(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     alloc_wasm_result(json)

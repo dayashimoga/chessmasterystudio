@@ -397,5 +397,127 @@ void main() {
         controller.dispose();
       },
     );
+
+    testWidgets(
+      'supports Rewind, End, Step, Loop, Playback Speed, Export Pace, and Move Annotation Card controls',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final VideoExportController controller = VideoExportController(
+          bridge: bridge,
+          previewStepInterval: const Duration(milliseconds: 60),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.runAsync(() async {
+          await controller.buildPlan(
+            pgn: '''
+[Event "Annotated Control Study"]
+[White "Reti"]
+[Black "Bogoljubow"]
+[Result "1-0"]
+
+1. Nf3 {Attacks e5 and d4 without committing center pawns.} d5 {Claims central space.} 2. c4 {Challenges the d5 outpost immediately.} *
+''',
+            title: 'Reti Study',
+            sourceAttribution: 'Annotated Test Game',
+          );
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: SizedBox(
+                  width: 440,
+                  child: GameToVideoStudioPanel(
+                    controller: controller,
+                    theme: BoardThemeRegistry.byPreset(BoardThemePreset.classic),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Annotation card visible at root
+        expect(
+          find.byKey(const ValueKey<String>('video_preview_annotation_card')),
+          findsOneWidget,
+        );
+
+        // Adjust export move pace via chip
+        final Finder pace2500 = find.byKey(const ValueKey<String>('video_pace_2500'));
+        await tester.ensureVisible(pace2500);
+        await tester.tap(pace2500);
+        await tester.pumpAndSettle();
+        expect(controller.msPerPly, equals(2500));
+
+        // Adjust playback speed to 0.5x and verify effective interval slows 2x
+        final Finder speed05 = find.byKey(const ValueKey<String>('video_speed_0_5'));
+        await tester.ensureVisible(speed05);
+        await tester.tap(speed05);
+        await tester.pumpAndSettle();
+        expect(controller.playbackSpeed, equals(0.5));
+        expect(
+          controller.effectivePreviewInterval.inMilliseconds,
+          equals(120),
+        );
+
+        // Step Forward -> shows move 1 annotation
+        final Finder nextBtn =
+            find.byKey(const ValueKey<String>('video_preview_next_button'));
+        await tester.ensureVisible(nextBtn);
+        await tester.tap(nextBtn);
+        await tester.pumpAndSettle();
+        expect(controller.previewPlyIndex, equals(1));
+        expect(
+          find.textContaining('Attacks e5 and d4 without committing center pawns.'),
+          findsOneWidget,
+        );
+
+        // Jump to End -> Rewind -> Toggle Loop
+        final Finder endBtn =
+            find.byKey(const ValueKey<String>('video_preview_end_button'));
+        await tester.ensureVisible(endBtn);
+        await tester.tap(endBtn);
+        await tester.pumpAndSettle();
+        expect(
+          controller.previewPlyIndex,
+          equals(controller.plan!.frames.length - 1),
+        );
+
+        final Finder rewindBtn =
+            find.byKey(const ValueKey<String>('video_preview_rewind_button'));
+        await tester.ensureVisible(rewindBtn);
+        await tester.tap(rewindBtn);
+        await tester.pumpAndSettle();
+        expect(controller.previewPlyIndex, equals(0));
+
+        final Finder loopChip =
+            find.byKey(const ValueKey<String>('video_preview_loop_toggle'));
+        await tester.ensureVisible(loopChip);
+        await tester.tap(loopChip);
+        await tester.pumpAndSettle();
+        expect(controller.loopPlayback, isTrue);
+
+        // Loop wraps cleanly when stepping Next from End
+        controller.jumpToEnd();
+        await tester.pumpAndSettle();
+        controller.nextPreviewPly();
+        await tester.pumpAndSettle();
+        expect(controller.previewPlyIndex, equals(0));
+
+        // Move timeline chips visible and clickable
+        expect(
+          find.byKey(const ValueKey<String>('video_preview_move_chips')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

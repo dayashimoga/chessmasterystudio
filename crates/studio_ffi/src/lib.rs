@@ -1146,7 +1146,22 @@ mod tests {
             let p4 =
                 unsafe { ffi_exports::studio_ffi_validate_position(bytes.as_ptr(), bytes.len()) };
             let _ = consume_c_ptr(p4);
+            // SAFETY: Valid slice `[bytes.as_ptr()..bytes.len()]` inside test vector.
+            let p5 = unsafe {
+                ffi_exports::studio_ffi_select_sparring_move(bytes.as_ptr(), bytes.len())
+            };
+            let _ = consume_c_ptr(p5);
         }
+
+        // 4. Built-in computer sparring C-ABI check (Stage 12.1.1)
+        let spar_req = br#"{"fen":"rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1","difficulty":"intermediate","style":"balanced","seed":7}"#;
+        // SAFETY: Valid UTF-8 JSON bytes.
+        let spar_res = consume_c_ptr(unsafe {
+            ffi_exports::studio_ffi_select_sparring_move(spar_req.as_ptr(), spar_req.len())
+        });
+        assert_eq!(spar_res["ok"], true);
+        assert_eq!(spar_res["data"]["source_tag"], "builtin_offline_sparring");
+        assert!(spar_res["data"]["nodes_evaluated"].as_u64().unwrap_or(0) > 0);
     }
 
     fn export_req_empty_payload() -> serde_json::Value {

@@ -175,6 +175,9 @@ external JSString _wasmEvaluateGmWorkflow(JSString payloadJson);
 @JS('chessStudioWasm.selectStyleMove')
 external JSString _wasmSelectStyleMove(JSString payloadJson);
 
+@JS('chessStudioWasm.selectSparringMove')
+external JSString _wasmSelectSparringMove(JSString payloadJson);
+
 @JS('chessStudioWasm.evaluatePostGameReview')
 external JSString _wasmEvaluatePostGameReview(JSString payloadJson);
 
@@ -760,6 +763,27 @@ class WebStudioBridge implements StudioBridge {
       (d) => d == null
           ? null
           : StyledEngineMoveDto.fromJson(d as Map<String, dynamic>),
+    );
+  }
+
+  @override
+  Future<BuiltinSparringMoveDto> selectSparringMove({
+    required String fen,
+    required OpponentDifficultyPresetDto difficulty,
+    required OpponentPlayingStyleDto style,
+    int seed = 0,
+  }) async {
+    await ensureInitialized();
+    final payload = jsonEncode(<String, dynamic>{
+      'fen': fen,
+      'difficulty': difficulty.sparringWireName,
+      'style': style.wireName,
+      'seed': seed,
+    });
+    final raw = _wasmSelectSparringMove(payload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => BuiltinSparringMoveDto.fromJson(d as Map<String, dynamic>),
     );
   }
 

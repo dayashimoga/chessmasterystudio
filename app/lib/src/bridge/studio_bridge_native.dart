@@ -177,6 +177,7 @@ class NativeStudioBridge implements StudioBridge {
   late final _PayloadOnlyDart _buildLlmCoachPrompt;
   late final _PayloadOnlyDart _evaluateGmWorkflow;
   late final _PayloadOnlyDart _selectStyleMove;
+  late final _PayloadOnlyDart _selectSparringMove;
   late final _PayloadOnlyDart _evaluatePostGameReview;
   late final _NoArgsDart _getVisualizationLabs;
   late final _PayloadOnlyDart _checkKnightHop;
@@ -315,6 +316,10 @@ class NativeStudioBridge implements StudioBridge {
     );
     _selectStyleMove = lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
       'studio_ffi_select_style_move',
+    );
+    _selectSparringMove =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_select_sparring_move',
     );
     _evaluatePostGameReview =
         lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
@@ -1038,6 +1043,32 @@ class NativeStudioBridge implements StudioBridge {
         (d) => d == null
             ? null
             : StyledEngineMoveDto.fromJson(d as Map<String, dynamic>),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
+  Future<BuiltinSparringMoveDto> selectSparringMove({
+    required String fen,
+    required OpponentDifficultyPresetDto difficulty,
+    required OpponentPlayingStyleDto style,
+    int seed = 0,
+  }) async {
+    await ensureInitialized();
+    final payload = jsonEncode(<String, dynamic>{
+      'fen': fen,
+      'difficulty': difficulty.sparringWireName,
+      'style': style.wireName,
+      'seed': seed,
+    });
+    final (ptr, len) = _NativeScratch.allocUtf8(payload);
+    try {
+      final raw = _consumeCString(_selectSparringMove(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) => BuiltinSparringMoveDto.fromJson(d as Map<String, dynamic>),
       );
     } finally {
       _NativeScratch.freePtr(ptr);

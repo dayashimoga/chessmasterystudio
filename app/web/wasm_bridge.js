@@ -452,5 +452,10 @@
         readResult(wasmExports.studio_wasm_build_video_render_plan(ptr, len))
       );
     },
+    selectSparringMove(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_select_sparring_move(ptr, len))
+      );
+    },
   };
 })();

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'video_file_sink_native.dart'
     if (dart.library.js_interop) 'video_file_sink_stub.dart' as platform_sink;
+import 'video_h264_cavlc.dart';
 
 /// Lightweight summary returned by [`Mp4Inspector`] validating `ftyp`, `moov`,
 /// `mdat`, sample count parity, and duration on exported MP4 streams.
@@ -211,62 +212,8 @@ class _MoovScan {
   final String? audioCodecTag;
 }
 
-class _BitWriter {
-  final BytesBuilder _out = BytesBuilder(copy: false);
-  int _cur = 0;
-  int _bitsUsed = 0;
-
-  void writeBit(int bit) {
-    _cur = (_cur << 1) | (bit & 1);
-    _bitsUsed += 1;
-    if (_bitsUsed == 8) {
-      _out.addByte(_cur);
-      _cur = 0;
-      _bitsUsed = 0;
-    }
-  }
-
-  void writeBits(int value, int bitCount) {
-    for (int i = bitCount - 1; i >= 0; i--) {
-      writeBit((value >> i) & 1);
-    }
-  }
-
-  void writeUe(int value) {
-    final int codeNum = value + 1;
-    final int bitLen = codeNum.bitLength;
-    for (int i = 0; i < bitLen - 1; i++) {
-      writeBit(0);
-    }
-    writeBits(codeNum, bitLen);
-  }
-
-  void writeSe(int value) {
-    final int mapped = value <= 0 ? (-2 * value) : (2 * value - 1);
-    writeUe(mapped);
-  }
-
-  void alignZero() {
-    while (_bitsUsed != 0) {
-      writeBit(0);
-    }
-  }
-
-  void writeRbspTrailingBits() {
-    writeBit(1);
-    alignZero();
-  }
-
-  void writeRawBytes(Uint8List bytes) {
-    alignZero();
-    _out.add(bytes);
-  }
-
-  Uint8List takeBytes() => _out.takeBytes();
-}
-
-/// Pure-Dart GPL-free ISO/IEC 14496-12 + Baseline `avc1` (`I_PCM` + `P_SKIP`)
-/// + optional LPCM (`sowt`) streaming MP4 muxer with bounded single-frame RAM.
+/// Pure-Dart GPL-free ISO/IEC 14496-12 + Constrained Baseline `avc1` (`Intra_16x16`
+/// CAVLC + `P_SKIP`) + optional LPCM (`sowt`) streaming MP4 muxer (`ADR-0008`).
 class IsoBmffMp4StreamingMuxer {
   IsoBmffMp4StreamingMuxer({
     required this.width,
@@ -277,8 +224,9 @@ class IsoBmffMp4StreamingMuxer {
     this.includeAudioTrack = false,
   })  : _mbWidth = (width + 15) ~/ 16,
         _mbHeight = (height + 15) ~/ 16,
-        _sps = _buildSps(width, height),
-        _pps = _buildPps();
+        _sps = _buildSps(width, height, fps),
+        _pps = _buildPps(),
+        _intraEncoder = H264BaselineIntraEncoder(width: width, height: height);
 
   final int width;
   final int height;
@@ -291,6 +239,7 @@ class IsoBmffMp4StreamingMuxer {
   final int _mbHeight;
   final Uint8List _sps;
   final Uint8List _pps;
+  final H264BaselineIntraEncoder _intraEncoder;
 
   int _mdatHeaderOffset = 0;
   bool _headerWritten = false;
@@ -300,8 +249,9 @@ class IsoBmffMp4StreamingMuxer {
   final List<int> _videoChunkOffsets = <int>[];
   final List<int> _syncSamples = <int>[];
 
-  Uint8List? _reusableMacroblockYuv;
-  final List<Uint8List?> _cachedPSkipSamples = List<Uint8List?>.filled(16, null);
+  static const int _maxFrameNum = 256; // log2_max_frame_num_minus4 = 4
+  final List<Uint8List?> _cachedPSkipSamples =
+      List<Uint8List?>.filled(_maxFrameNum, null);
 
   int? _audioChunkOffset;
   int _audioSampleCount = 0;
@@ -316,27 +266,27 @@ class IsoBmffMp4StreamingMuxer {
     }
   }
 
-  static Uint8List _buildSps(int w, int h) {
+  static Uint8List _buildSps(int w, int h, int fps) {
     final int mbW = (w + 15) ~/ 16;
     final int mbH = (h + 15) ~/ 16;
     final int cropRight = (mbW * 16 - w) ~/ 2;
     final int cropBottom = (mbH * 16 - h) ~/ 2;
     final bool hasCrop = cropRight > 0 || cropBottom > 0;
 
-    final _BitWriter bw = _BitWriter();
+    final H264BitWriter bw = H264BitWriter();
     bw.writeBits(0x67, 8); // nal_ref_idc=3, nal_unit_type=7 (SPS)
     bw.writeBits(66, 8); // Baseline profile
     bw.writeBits(0xC0, 8); // constraint_set0_flag=1, constraint_set1_flag=1
     bw.writeBits(40, 8); // Level 4.0
     bw.writeUe(0); // seq_parameter_set_id
-    bw.writeUe(0); // log2_max_frame_num_minus4 = 0 (4-bit frame_num)
+    bw.writeUe(4); // log2_max_frame_num_minus4 = 4 (MaxFrameNum = 256)
     bw.writeUe(2); // pic_order_cnt_type = 2
     bw.writeUe(1); // max_num_ref_frames = 1
     bw.writeBit(0); // gaps_in_frame_num_value_allowed_flag
     bw.writeUe(mbW - 1);
     bw.writeUe(mbH - 1);
     bw.writeBit(1); // frame_mbs_only_flag = 1
-    bw.writeBit(0); // direct_8x8_inference_flag = 0
+    bw.writeBit(1); // direct_8x8_inference_flag = 1 (required for Level >= 3.0)
     bw.writeBit(hasCrop ? 1 : 0);
     if (hasCrop) {
       bw.writeUe(0); // left
@@ -344,13 +294,31 @@ class IsoBmffMp4StreamingMuxer {
       bw.writeUe(0); // top
       bw.writeUe(cropBottom);
     }
-    bw.writeBit(0); // vui_parameters_present_flag = 0
+    bw.writeBit(1); // vui_parameters_present_flag = 1 (explicit BT.601 studio range + fps)
+    bw.writeBit(0); // aspect_ratio_info_present_flag
+    bw.writeBit(0); // overscan_info_present_flag
+    bw.writeBit(1); // video_signal_type_present_flag
+    bw.writeBits(5, 3); // video_format = Unspecified
+    bw.writeBit(0); // video_full_range_flag = 0 (BT.601 studio 16..235)
+    bw.writeBit(1); // colour_description_present_flag
+    bw.writeBits(6, 8); // colour_primaries = 6 (SMPTE 170M / BT.601)
+    bw.writeBits(6, 8); // transfer_characteristics = 6
+    bw.writeBits(6, 8); // matrix_coefficients = 6
+    bw.writeBit(0); // chroma_loc_info_present_flag
+    bw.writeBit(1); // timing_info_present_flag
+    bw.writeBits(1, 32); // num_units_in_tick
+    bw.writeBits(fps * 2, 32); // time_scale
+    bw.writeBit(1); // fixed_frame_rate_flag
+    bw.writeBit(0); // nal_hrd_parameters_present_flag
+    bw.writeBit(0); // vcl_hrd_parameters_present_flag
+    bw.writeBit(0); // pic_struct_present_flag
+    bw.writeBit(0); // bitstream_restriction_flag
     bw.writeRbspTrailingBits();
-    return bw.takeBytes();
+    return bw.takeEbspNalu();
   }
 
   static Uint8List _buildPps() {
-    final _BitWriter bw = _BitWriter();
+    final H264BitWriter bw = H264BitWriter();
     bw.writeBits(0x68, 8); // nal_ref_idc=3, nal_unit_type=8 (PPS)
     bw.writeUe(0); // pic_parameter_set_id
     bw.writeUe(0); // seq_parameter_set_id
@@ -361,14 +329,14 @@ class IsoBmffMp4StreamingMuxer {
     bw.writeUe(0); // num_ref_idx_l1_default_active_minus1
     bw.writeBit(0); // weighted_pred_flag
     bw.writeBits(0, 2); // weighted_bipred_idc
-    bw.writeSe(0); // pic_init_qp_minus26
+    bw.writeSe(-14); // pic_init_qp_minus26 = -14 -> crisp default slice QP 12
     bw.writeSe(0); // pic_init_qs_minus26
     bw.writeSe(0); // chroma_qp_index_offset
-    bw.writeBit(0); // deblocking_filter_control_present_flag
+    bw.writeBit(1); // deblocking_filter_control_present_flag = 1
     bw.writeBit(0); // constrained_intra_pred_flag
     bw.writeBit(0); // redundant_pic_cnt_present_flag
     bw.writeRbspTrailingBits();
-    return bw.takeBytes();
+    return bw.takeEbspNalu();
   }
 
   Future<void> _ensureContainerHeader() async {
@@ -390,8 +358,9 @@ class IsoBmffMp4StreamingMuxer {
     await sink.writeBytes(_concat(<Uint8List>[_u32(8), _ascii('mdat')]));
   }
 
-  /// Writes the keyframe for a ply transition (BT.601 studio-range I_PCM `avc1`),
-  /// then streams lightweight `P_SKIP` reference hold frames for repeated duration frames.
+  /// Writes the keyframe for a ply transition (Constrained Baseline `Intra_16x16`
+  /// CAVLC `avc1`), then streams lightweight `P_SKIP` reference hold frames while
+  /// splitting safely into fresh IDRs if any static hold exceeds `255` frames.
   Future<void> writePlyFrameGroup({
     required Uint8List rgbaBytes,
     required int repeatFrameCount,
@@ -399,26 +368,35 @@ class IsoBmffMp4StreamingMuxer {
     await _ensureContainerHeader();
     final int totalFramesInGroup = math.max(1, repeatFrameCount);
 
-    // 1. Write keyframe (IDR I_PCM, frame_num = 0)
-    final Uint8List idrSample = _encodeAvccIdrIpcmSample(rgbaBytes);
-    _ensureWithinUint32Limit(idrSample.lengthInBytes);
-    final int keyOffset = sink.bytesWritten;
-    await sink.writeBytes(idrSample);
-    _videoSampleIdx += 1;
-    _videoSampleSizes.add(idrSample.lengthInBytes);
-    _videoChunkOffsets.add(keyOffset);
-    _syncSamples.add(_videoSampleIdx);
-
-    // 2. Write remaining static hold frames as compliant Baseline P_SKIP reference slices
-    // (`nal_ref_idc = 2`, advancing `frame_num` mod 16 for H.264 §7.4.3 POC type 2).
-    for (int f = 1; f < totalFramesInGroup; f++) {
-      final Uint8List skipSample = _encodeAvccPSkipSample(f & 0xF);
-      _ensureWithinUint32Limit(skipSample.lengthInBytes);
-      final int off = sink.bytesWritten;
-      await sink.writeBytes(skipSample);
-      _videoSampleIdx += 1;
-      _videoSampleSizes.add(skipSample.lengthInBytes);
-      _videoChunkOffsets.add(off);
+    Uint8List? cachedIdr;
+    int frameInGop = 0;
+    for (int f = 0; f < totalFramesInGroup; f++) {
+      if (f == 0 || frameInGop >= _maxFrameNum) {
+        frameInGop = 0;
+        // Re-encode IDR if first or wrapping GOP cleanly without frame_num collision
+        final Uint8List idrNalu = _intraEncoder.encodeIdrSliceNalu(
+          rgba: rgbaBytes,
+          idrPicId: _idrCount,
+        );
+        _idrCount += 1;
+        cachedIdr = _wrapAvccSample(idrNalu);
+        _ensureWithinUint32Limit(cachedIdr.lengthInBytes);
+        final int keyOffset = sink.bytesWritten;
+        await sink.writeBytes(cachedIdr);
+        _videoSampleIdx += 1;
+        _videoSampleSizes.add(cachedIdr.lengthInBytes);
+        _videoChunkOffsets.add(keyOffset);
+        _syncSamples.add(_videoSampleIdx);
+      } else {
+        final Uint8List skipSample = _encodeAvccPSkipSample(frameInGop);
+        _ensureWithinUint32Limit(skipSample.lengthInBytes);
+        final int off = sink.bytesWritten;
+        await sink.writeBytes(skipSample);
+        _videoSampleIdx += 1;
+        _videoSampleSizes.add(skipSample.lengthInBytes);
+        _videoChunkOffsets.add(off);
+      }
+      frameInGop += 1;
     }
   }
 
@@ -448,99 +426,28 @@ class IsoBmffMp4StreamingMuxer {
     return sink.commit();
   }
 
-  Uint8List _encodeAvccIdrIpcmSample(Uint8List rgba) {
-    final _BitWriter bw = _BitWriter();
-    bw.writeBits(0x65, 8); // nal_ref_idc=3, nal_unit_type=5 (IDR)
-    bw.writeUe(0); // first_mb_in_slice = 0
-    bw.writeUe(7); // slice_type = 7 (all I)
-    bw.writeUe(0); // pic_parameter_set_id = 0
-    bw.writeBits(0, 4); // frame_num = 0
-    bw.writeUe(_idrCount);
-    _idrCount += 1;
-    bw.writeBit(0); // no_output_of_prior_pics_flag
-    bw.writeBit(0); // long_term_reference_flag
-    bw.writeSe(0); // slice_qp_delta = 0
-
-    final Uint8List mbBuf = _reusableMacroblockYuv ??= Uint8List(384);
-    for (int mbY = 0; mbY < _mbHeight; mbY++) {
-      for (int mbX = 0; mbX < _mbWidth; mbX++) {
-        bw.writeUe(25); // I_PCM
-        bw.alignZero(); // pcm_alignment_zero_bit
-        _fillStudioYuv420Macroblock(rgba, mbX, mbY, mbBuf);
-        bw.writeRawBytes(mbBuf);
-      }
-    }
-    bw.writeRbspTrailingBits();
-    final Uint8List nalu = bw.takeBytes();
-    return _wrapAvccSample(nalu);
-  }
-
-  Uint8List _encodeAvccPSkipSample(int frameNumMod16) {
-    final int slot = frameNumMod16 & 0xF;
+  Uint8List _encodeAvccPSkipSample(int frameNum) {
+    final int slot = frameNum & (_maxFrameNum - 1);
     final Uint8List? cached = _cachedPSkipSamples[slot];
     if (cached != null) {
       return cached;
     }
-    final _BitWriter bw = _BitWriter();
+    final H264BitWriter bw = H264BitWriter();
     bw.writeBits(0x41, 8); // nal_ref_idc=2, nal_unit_type=1 (reference P slice)
     bw.writeUe(0); // first_mb_in_slice = 0
     bw.writeUe(5); // slice_type = 5 (all P)
     bw.writeUe(0); // pic_parameter_set_id = 0
-    bw.writeBits(slot, 4);
+    bw.writeBits(slot, 8); // log2_max_frame_num_minus4 = 4 -> 8-bit frame_num
     bw.writeBit(0); // num_ref_idx_active_override_flag
     bw.writeBit(0); // ref_pic_list_modification_flag_l0
-    bw.writeBit(0); // dec_ref_pic_marking: adaptive_ref_pic_marking_mode_flag = 0
+    bw.writeBit(0); // adaptive_ref_pic_marking_mode_flag = 0
     bw.writeSe(0); // slice_qp_delta
+    bw.writeUe(1); // disable_deblocking_filter_idc = 1 (matches PPS control flag)
     bw.writeUe(_mbWidth * _mbHeight); // mb_skip_run = all MBs
     bw.writeRbspTrailingBits();
-    final Uint8List sample = _wrapAvccSample(bw.takeBytes());
+    final Uint8List sample = _wrapAvccSample(bw.takeEbspNalu());
     _cachedPSkipSamples[slot] = sample;
     return sample;
-  }
-
-  /// Converts a 16x16 RGBA region into studio-range BT.601 YUV420 (`16..240`).
-  /// Because all output bytes are `>= 16`, raw bytes never emulate `0x000001`.
-  void _fillStudioYuv420Macroblock(
-    Uint8List rgba,
-    int mbX,
-    int mbY,
-    Uint8List dst,
-  ) {
-    final int baseX = mbX * 16;
-    final int baseY = mbY * 16;
-
-    // 256 Luma bytes
-    int yIdx = 0;
-    for (int row = 0; row < 16; row++) {
-      final int py = math.min(height - 1, baseY + row);
-      for (int col = 0; col < 16; col++) {
-        final int px = math.min(width - 1, baseX + col);
-        final int p = (py * width + px) * 4;
-        final int r = rgba[p];
-        final int g = rgba[p + 1];
-        final int b = rgba[p + 2];
-        final int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
-        dst[yIdx++] = y.clamp(16, 235);
-      }
-    }
-
-    // 64 Cb + 64 Cr bytes (2x2 subsampled)
-    int cbIdx = 256;
-    int crIdx = 320;
-    for (int row = 0; row < 16; row += 2) {
-      final int py = math.min(height - 1, baseY + row);
-      for (int col = 0; col < 16; col += 2) {
-        final int px = math.min(width - 1, baseX + col);
-        final int p = (py * width + px) * 4;
-        final int r = rgba[p];
-        final int g = rgba[p + 1];
-        final int b = rgba[p + 2];
-        final int cb = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
-        final int cr = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
-        dst[cbIdx++] = cb.clamp(16, 240);
-        dst[crIdx++] = cr.clamp(16, 240);
-      }
-    }
   }
 
   Uint8List _wrapAvccSample(Uint8List nalu) =>

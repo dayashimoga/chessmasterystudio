@@ -270,3 +270,27 @@
   - **Acceptance Criteria:** Every deliverable implemented, tested, reviewed, and documented cleanly with zero unverified claims.
   - **Tests / Evidence:** Full post-build suites (`cargo fmt`, strict `clippy`, `82` active Rust tests + release deep Perft `33.81s`, `cargo deny check`, `flutter analyze` `0` issues, `102/102` Flutter tests against rebuilt `studio_ffi.dll`), live HTTP bundle (`200` + `00 61 73 6D`) + Node WASM execution (`123` exports: `create_session`, `1. e4`, `build_video_render_plan` `7` plies / `282` frames, `destroy_session`), `36/36` Web SHA-256 verification, and `qa-reviewer` (`5a9188bd`) `PASS / APPROVED`.
   - **Risks:** Host runner vs target OS toolchains (honestly documented: Chrome `DevToolsActivePort` and local Visual Studio C++ / Android `cmdline-tools` absent on this Windows host; native `.exe`/`.apk`/`.aab`/Linux/macOS/iOS release builds stay automated via GitHub CI runners).
+
+
+---
+
+## Stage 12 — Post-Release User Remediation, Video & AI Fixes, 32+ Themes & Guided Academy
+
+### Phase 12.1 — Critical Runtime Fixes (`Web DB`, `Computer Play`, `MP4 Video & Playback`)
+- **12.1.1** — **Web Persistence (`sql.js` Fix), GM Games Studio Recovery & Built-In Computer Sparring** *(Large, Max 3.5h)* — `COMPLETE`
+  - **Objective:** Fix Web `StudioDatabase` crash (`Could not access the sql.js javascript library`) breaking GM Studio (`0 Shown`) & persistence on Flutter Web; add deterministic Rust-backed Built-In Adaptive Computer Sparring (`analysis_core` + `studio_ffi` + `PlayModeController`, explicitly labeled non-Stockfish) so Play vs Computer responds immediately out of the box even offline without external Stockfish WASM; clean up overlapping board tooltip overlays.
+  - **Deliverables:** Pure-Dart Web persistence store + resilient `MasterGamesController`, `crates/analysis_core/src/sparring.rs` + FFI/WASM `select_sparring_move`, updated `PlayModeController`/`PlayPanelWidget`, rebuilt `.dll` & `.wasm`.
+  - **Acceptance Criteria:** GM Classics loads all 18 games & persists bookmarks/notes/progress cleanly on Web; `1. d4` in Play gets an immediate legal computer reply & active clock; zero `sql.js` crash; `cargo test`, `flutter test`, `cargo deny`.
+- **12.1.2** — **Decodable H.264 CAVLC MP4 Encoder, Web CanvasKit Rasterizer Fix & Video Playback Controls** *(Large, Max 3.5h)* — `COMPLETE`
+  - **Objective:** Fix blank/crimson exported `.mp4` videos (`VideoFrameRasterizer` cross-platform rasterization + fix `dart2js` unsigned chroma `>>` bug + universally decodable H.264 Baseline CAVLC MP4 frames); add Rewind/Pause/Play/Forward/Step/Speed (`0.25x`–`2x`)/Loop + rich live move annotation cards.
+  - **Acceptance Criteria:** Exported `.mp4` renders crisp visible chessboard, pieces, arrows & annotations in real decoders; all storyboard playback & speed controls verified.
+
+### Phase 12.2 — Board Visual Customization (`32+ Themes` & Rich Piece Styles)
+- **12.2.1** — **32+ WCAG-Audited Board Themes, Extra Vector Piece Styles & Instant Visual Theme Picker** *(Medium, Max 2.5h)* — `COMPLETE`
+  - **Objective:** Expand `BoardThemeRegistry` from `8` to `32+` categorized WCAG 2.1 AA+ board themes + extra vector piece styles + 1-click searchable visual theme picker.
+  - **Delivered:** `36` categorized `BoardThemePreset`s across `BoardThemeCategory`, `4` pure-Flutter `VectorPieceStyle` sets (`classicStaunton`, `minimalGeometric`, `modernNeo`, `tournamentClub`), searchable `BoardThemePicker` with miniature 2×2 board swatches & category filters, plus top-bar `quick_theme_picker_button` (`quick_theme_picker_dialog`), verified (`flutter analyze` `0` issues, `108/108` Flutter tests, `flutter build web --release`, `cargo deny`/`cargo audit` clean, `security-licensing-auditor` + `qa-reviewer` `APPROVED`).
+
+### Phase 12.3 — Guided Beginner-to-GM Academy & Low-Click UX Overhaul
+- **12.3.1** — **Structured Beginner-to-GM Learning Paths, AI Coaching Recommendations, Game Simulations & Intuitive UX** *(Large, Max 3.5h)* — `COMPLETE`
+  - **Objective:** Deliver a unified Beginner → Intermediate → Club → Master → Grandmaster learning hub with visual explanations, historic GM analysis, AI coaching recommendations, puzzles & game simulations, and 1-click top-bar/quick-nav UX reducing clicks across all core features.
+  - **Delivered:** `AcademyStage` 5-stage path (`learning_path_models.dart`), `academy_learning_path_card` & stage/simulation/GM cross-links (`lesson_player_widget.dart`), Visual Coach diagnosis arrows + quick candidate chips + Study Plan recommendations (`coach_panel_widget.dart`), 4 FIDE-verified Guided Practice Simulations (`play_panel_widget.dart`), and pinned 1-click `quick_launch_bar` (`studio_shell.dart`); verified (`flutter analyze` `0` issues, `110/110` Flutter tests, `flutter build web --release`, `cargo deny check` clean, `security-licensing-auditor` + `qa-reviewer` `APPROVED`).

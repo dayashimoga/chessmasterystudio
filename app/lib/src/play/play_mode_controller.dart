@@ -10,20 +10,22 @@ import '../state/game_session_controller.dart';
 import 'chess_clock.dart';
 import 'play_models.dart';
 
-/// Orchestrates Playing Mode against calibrated Stockfish opponents, difficulty
-/// & Multi-PV style selection (`engine_uci`), clocks, pre-move queueing, and
-/// honest Engine Unavailable reporting (`ENGINE_INTEGRATION.md` §5.2).
+/// Orchestrates Playing Mode against calibrated Stockfish UCI or the built-in
+/// offline Rust sparring opponent (`analysis_core::sparring`), with clocks,
+/// pre-move queueing, and honest provenance labeling (`ADR-0004`).
 class PlayModeController extends ChangeNotifier {
   PlayModeController({
     required StudioBridge bridge,
     required GameSessionController sessionController,
     required EngineController engineController,
     ChessClockController? clock,
+    PlayOpponentMode opponentMode = PlayOpponentMode.autoPreferStockfish,
   })  : _bridge = bridge,
         _session = sessionController,
         _engine = engineController,
         _clock = clock ?? ChessClockController(),
-        _ownsClock = clock == null {
+        _ownsClock = clock == null,
+        _opponentMode = opponentMode {
     _session.addListener(_onStateUpdated);
     _engine.addListener(_onStateUpdated);
     _clock.addListener(_onClockUpdated);
@@ -35,6 +37,7 @@ class PlayModeController extends ChangeNotifier {
   final ChessClockController _clock;
   final bool _ownsClock;
 
+  PlayOpponentMode _opponentMode;
   OpponentDifficultyPresetDto _difficulty =
       OpponentDifficultyPresetDto.intermediate;
   OpponentPlayingStyleDto _style = OpponentPlayingStyleDto.balanced;
@@ -46,6 +49,7 @@ class PlayModeController extends ChangeNotifier {
   PlayGameOutcomeKind _outcome = PlayGameOutcomeKind.inProgress;
   String? _resultLabel;
   String? _lastEngineMoveReason;
+  String? _lastOpponentSourceTag;
   String? _statusMessage;
   QueuedPreMoveDto? _queuedPreMove;
 
@@ -62,6 +66,7 @@ class PlayModeController extends ChangeNotifier {
   }
 
   ChessClockController get clock => _clock;
+  PlayOpponentMode get opponentMode => _opponentMode;
   OpponentDifficultyPresetDto get difficulty => _difficulty;
   OpponentPlayingStyleDto get style => _style;
   TimeControlPresetDto get timeControl => _timeControl;
@@ -77,13 +82,46 @@ class PlayModeController extends ChangeNotifier {
       _isPlayingGame && _outcome == PlayGameOutcomeKind.inProgress;
   String? get resultLabel => _resultLabel;
   String? get lastEngineMoveReason => _lastEngineMoveReason;
+  String? get lastOpponentSourceTag => _lastOpponentSourceTag;
   String? get statusMessage => _statusMessage;
   QueuedPreMoveDto? get queuedPreMove => _queuedPreMove;
   bool get engineThinking => _engineThinking;
+
+  /// True whenever moves will be supplied by Rust `analysis_core::sparring`
+  /// rather than an external Stockfish UCI process/worker.
+  bool get isUsingBuiltInOpponent =>
+      _opponentMode == PlayOpponentMode.builtInTactician ||
+      (_opponentMode == PlayOpponentMode.autoPreferStockfish &&
+          !_engine.isAvailable);
+
+  /// Whether at least one legal opponent (Stockfish UCI or built-in offline) is active.
+  bool get hasAnyPlayableOpponent =>
+      _opponentMode != PlayOpponentMode.stockfishOnly || _engine.isAvailable;
+
+  String get activeOpponentLabel {
+    if (!isUsingBuiltInOpponent && _engine.isAvailable) {
+      return '${_engine.status.engineName ?? "Stockfish"} (UCI)';
+    }
+    if (isUsingBuiltInOpponent) {
+      return 'Built-In Tactician (Offline — Not Stockfish)';
+    }
+    return 'Stockfish UCI Unavailable';
+  }
+
   bool get isClockPausedForUnavailableEngine =>
-      isGameActive && _timeControl.isTimed && !_engine.isAvailable;
+      isGameActive && _timeControl.isTimed && !hasAnyPlayableOpponent;
   bool get isHumanTurn =>
       isGameActive && _session.snapshot?.sideToMove == _humanColor;
+
+  void setOpponentMode(PlayOpponentMode value) {
+    if (_opponentMode == value) return;
+    _opponentMode = value;
+    _pendingEngineEpoch = null;
+    _committingEngineEpoch = null;
+    _engineThinking = false;
+    notifyListeners();
+    _onStateUpdated();
+  }
 
   void setDifficulty(OpponentDifficultyPresetDto value) {
     if (_difficulty == value) return;
@@ -139,6 +177,7 @@ class PlayModeController extends ChangeNotifier {
     _outcome = PlayGameOutcomeKind.inProgress;
     _resultLabel = null;
     _lastEngineMoveReason = null;
+    _lastOpponentSourceTag = null;
     _statusMessage = null;
     _queuedPreMove = null;
     _pendingEngineEpoch = null;
@@ -151,14 +190,20 @@ class PlayModeController extends ChangeNotifier {
     _lastObservedEpoch = _session.snapshot?.epoch;
     _clock.configure(_timeControl);
 
-    final bool connected = await _engine.connect(
-      options: _difficulty.toUciOptions(multiPv: _style.requiredMultiPv),
-    );
+    final bool connected = _opponentMode == PlayOpponentMode.builtInTactician
+        ? false
+        : await _engine.connect(
+            options: _difficulty.toUciOptions(multiPv: _style.requiredMultiPv),
+          );
     if (_disposed) return;
 
-    if (connected) {
+    if (hasAnyPlayableOpponent) {
       if (_timeControl.isTimed && _session.snapshot != null) {
         _clock.startForTurn(_session.snapshot!.sideToMove);
+      }
+      if (!connected) {
+        _statusMessage =
+            'Playing Built-In Tactician (Offline — Not Stockfish). Connect Stockfish in Engine Manager for GM-level UCI strength.';
       }
     } else {
       final String baseReason = _engine.unavailableReason ??
@@ -219,7 +264,9 @@ class PlayModeController extends ChangeNotifier {
       }
       if (_disposed) return;
       _lastObservedEpoch = _session.snapshot?.epoch;
-      if (_clock.isTimed && _engine.isAvailable && _session.snapshot != null) {
+      if (_clock.isTimed &&
+          hasAnyPlayableOpponent &&
+          _session.snapshot != null) {
         _clock.startForTurn(_session.snapshot!.sideToMove);
       } else if (_clock.isRunning) {
         _clock.pause();
@@ -265,8 +312,8 @@ class PlayModeController extends ChangeNotifier {
       return;
     }
 
-    // Freeze clocks immediately whenever no engine is available (never drain Black/Human clocks offline).
-    if (!_engine.isAvailable) {
+    // Freeze clocks immediately whenever neither Stockfish UCI nor built-in sparring is enabled.
+    if (!hasAnyPlayableOpponent) {
       bool changed = false;
       if (_clock.isRunning) {
         _clock.pause();
@@ -295,7 +342,7 @@ class PlayModeController extends ChangeNotifier {
       return;
     }
 
-    // Resume clock if engine just connected while timed game was paused waiting for engine.
+    // Resume clock if opponent became playable while timed game was paused.
     if (_timeControl.isTimed &&
         !_clock.isRunning &&
         _clock.flaggedColor == null &&
@@ -326,21 +373,21 @@ class PlayModeController extends ChangeNotifier {
       return;
     }
 
-    // Check if genuine completed engine evaluation already arrived for this epoch!
-    final EngineEvaluationDto? evalDto = _engine.latestEvaluation;
-    if (evalDto != null &&
-        evalDto.isComplete &&
-        evalDto.sessionId == sid &&
-        evalDto.stateEpoch == snap.epoch &&
-        _committingEngineEpoch != snap.epoch) {
-      _committingEngineEpoch = snap.epoch;
-      unawaited(_commitEngineEvaluation(snap, evalDto));
-      return;
-    }
+    if (!isUsingBuiltInOpponent && _engine.isAvailable) {
+      // Check if genuine completed Stockfish evaluation already arrived for this epoch.
+      final EngineEvaluationDto? evalDto = _engine.latestEvaluation;
+      if (evalDto != null &&
+          evalDto.isComplete &&
+          evalDto.sessionId == sid &&
+          evalDto.stateEpoch == snap.epoch &&
+          _committingEngineEpoch != snap.epoch) {
+        _committingEngineEpoch = snap.epoch;
+        unawaited(_commitEngineEvaluation(snap, evalDto));
+        return;
+      }
 
-    // Otherwise schedule search once for this epoch if engine is connected.
-    if (_pendingEngineEpoch != snap.epoch) {
-      if (_engine.isAvailable) {
+      // Otherwise schedule Stockfish search once for this epoch.
+      if (_pendingEngineEpoch != snap.epoch) {
         _pendingEngineEpoch = snap.epoch;
         _engineThinking = true;
         unawaited(
@@ -355,11 +402,18 @@ class PlayModeController extends ChangeNotifier {
           ),
         );
         notifyListeners();
-      } else {
-        _engineThinking = false;
-        _statusMessage ??= _engine.unavailableReason ??
-            'Engine Unavailable — cannot generate engine opponent reply.';
       }
+      return;
+    }
+
+    // Built-In Tactician (Offline — Not Stockfish): select deterministic FIDE-legal move via Rust.
+    if (_pendingEngineEpoch != snap.epoch &&
+        _committingEngineEpoch != snap.epoch) {
+      _pendingEngineEpoch = snap.epoch;
+      _committingEngineEpoch = snap.epoch;
+      _engineThinking = true;
+      unawaited(_commitBuiltinSparringMove(snap));
+      notifyListeners();
     }
   }
 
@@ -398,28 +452,98 @@ class PlayModeController extends ChangeNotifier {
         evaluation: evalDto,
         style: _style,
       );
-      if (_disposed ||
-          !isGameActive ||
-          _session.snapshot?.epoch != engineTurnSnap.epoch) {
-        return;
-      }
-
       if (picked == null) {
+        if (_disposed ||
+            !isGameActive ||
+            _session.snapshot?.epoch != engineTurnSnap.epoch) {
+          return;
+        }
         _engineThinking = false;
         _statusMessage = 'Engine returned no legal move for position.';
         notifyListeners();
         return;
       }
 
-      _lastEngineMoveReason = picked.styleReason;
+      await _applySelectedOpponentMove(
+        engineTurnSnap: engineTurnSnap,
+        from: picked.from,
+        to: picked.to,
+        promotion: picked.promotion,
+        reason: picked.styleReason,
+        sourceTag: 'stockfish_uci',
+      );
+    } catch (e) {
+      if (_disposed) return;
+      _engineThinking = false;
+      _queuedPreMove = null;
+      _statusMessage = 'Opponent move failed: $e';
+      _safeNotify();
+    }
+  }
+
+  Future<void> _commitBuiltinSparringMove(
+    BoardSnapshotDto engineTurnSnap,
+  ) async {
+    try {
+      // Yield a short frame tick so human piece drop animation completes smoothly before reply.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (_disposed ||
+          !isGameActive ||
+          _session.snapshot?.epoch != engineTurnSnap.epoch) {
+        return;
+      }
+      final BuiltinSparringMoveDto picked = await _bridge.selectSparringMove(
+        fen: engineTurnSnap.fen,
+        difficulty: _difficulty,
+        style: _style,
+        seed:
+            engineTurnSnap.epoch + (_session.history.length * 31) + _difficulty.index,
+      );
+      await _applySelectedOpponentMove(
+        engineTurnSnap: engineTurnSnap,
+        from: picked.from,
+        to: picked.to,
+        promotion: picked.promotion,
+        reason: '${picked.honestLabel}: ${picked.san} — ${picked.reason}',
+        sourceTag: picked.sourceTag,
+      );
+    } catch (e) {
+      if (_disposed) return;
+      _engineThinking = false;
+      _queuedPreMove = null;
+      _statusMessage = 'Built-in opponent move failed: $e';
+      _safeNotify();
+    }
+  }
+
+  Future<void> _applySelectedOpponentMove({
+    required BoardSnapshotDto engineTurnSnap,
+    required String from,
+    required String to,
+    required PieceKindDto? promotion,
+    required String reason,
+    required String sourceTag,
+  }) async {
+    try {
+      if (_disposed ||
+          !isGameActive ||
+          _session.snapshot?.epoch != engineTurnSnap.epoch ||
+          !hasAnyPlayableOpponent ||
+          (sourceTag == 'builtin_offline_sparring' &&
+              !isUsingBuiltInOpponent)) {
+        return;
+      }
+
+      _lastOpponentSourceTag = sourceTag;
+      _lastEngineMoveReason = reason;
       _engineThinking = false;
       if (_session.preview.isActive) {
         _session.exitPreview();
       }
       final CommittedTransitionDto engineTr = await _session.submitMove(
-        picked.from,
-        picked.to,
-        promotion: picked.promotion,
+        from,
+        to,
+        promotion: promotion,
       );
       if (_disposed) return;
 

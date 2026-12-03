@@ -109,9 +109,9 @@ void main() {
     });
   });
 
-  group('All 8 StudioBoardTheme presets & WCAG contrast', () {
-    test('registry contains all 8 themes with WCAG >= 4.5 text contrast', () {
-      expect(BoardThemeRegistry.all.length, 8);
+  group('All 36 StudioBoardTheme presets & WCAG contrast', () {
+    test('registry contains all 36 themes with WCAG >= 4.5 text contrast', () {
+      expect(BoardThemeRegistry.all.length, 36);
       expect(
         BoardThemeRegistry.all.map((StudioBoardTheme t) => t.preset).toSet(),
         BoardThemePreset.values.toSet(),
@@ -176,7 +176,7 @@ void main() {
   });
 
   group('Vector piece gallery & ChessBoardView rendering', () {
-    testWidgets('paints all 6 piece kinds x 2 colors x 2 styles without error', (
+    testWidgets('paints all 6 piece kinds x 2 colors x 4 styles without error', (
       WidgetTester tester,
     ) async {
       final StudioBoardTheme theme = BoardThemeRegistry.byPreset(
@@ -204,7 +204,14 @@ void main() {
         ),
       );
 
-      expect(find.byType(VectorPieceWidget), findsNWidgets(24));
+      expect(
+        find.byType(VectorPieceWidget),
+        findsNWidgets(
+          PieceKindDto.values.length *
+              ChessColorDto.values.length *
+              VectorPieceStyle.values.length,
+        ),
+      );
       expect(tester.takeException(), isNull);
     });
 

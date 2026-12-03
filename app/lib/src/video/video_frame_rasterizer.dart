@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../board/board_arrows.dart';
@@ -10,6 +11,7 @@ import '../board/board_theme.dart';
 import '../board/chess_board_widget.dart';
 import '../board/vector_piece_painter.dart';
 import '../bridge/bridge_models.dart';
+import 'video_cpu_rasterizer.dart';
 import 'video_models.dart';
 
 /// Deterministic offscreen bounded-memory vector rasterizer (`ADR-0008`).
@@ -46,6 +48,10 @@ class VideoFrameRasterizer {
 
   /// Rasterizes `plySpec` offscreen and writes RGBA pixels into the single
   /// reusable frame buffer, immediately disposing GPU/Skia `Picture` and `Image`.
+  ///
+  /// Uses [`VideoCpuRasterizer`] directly on Flutter Web (`kIsWeb`) or when
+  /// [forceCpuRasterizer] is true, and automatically falls back to CPU rasterization
+  /// if GPU readback returns uniform/blank pixels.
   Future<VideoRasterizedFrame> rasterizePlyFrame({
     required VideoRenderPlanDto plan,
     required VideoPlyFrameSpecDto plySpec,
@@ -54,48 +60,77 @@ class VideoFrameRasterizer {
     CoordinateDisplayMode coordinateMode = CoordinateDisplayMode.insideCorners,
     bool flipped = false,
     List<BoardArrowSpec> extraArrows = const <BoardArrowSpec>[],
+    bool forceCpuRasterizer = false,
   }) async {
     final int width = plan.width;
     final int height = plan.height;
     final Uint8List targetBuffer = _acquireBuffer(width, height);
 
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    final Canvas canvas = Canvas(
-      recorder,
-      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    );
-
-    _paintComposition(
-      canvas: canvas,
-      size: Size(width.toDouble(), height.toDouble()),
-      plan: plan,
-      plySpec: plySpec,
-      theme: theme,
-      pieceStyle: pieceStyle,
-      coordinateMode: coordinateMode,
-      flipped: flipped,
-      extraArrows: extraArrows,
-    );
-
-    ui.Picture? picture;
-    ui.Image? image;
-    try {
-      picture = recorder.endRecording();
-      image = await picture.toImage(width, height);
-      final ByteData? byteData = await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
+    if (kIsWeb || forceCpuRasterizer) {
+      VideoCpuRasterizer.rasterize(
+        rgba: targetBuffer,
+        plan: plan,
+        plySpec: plySpec,
+        theme: theme,
+        pieceStyle: pieceStyle,
+        coordinateMode: coordinateMode,
+        flipped: flipped,
+        extraArrows: extraArrows,
       );
-      if (byteData == null) {
-        throw StateError('Offscreen video rasterizer returned null ByteData.');
+    } else {
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      final Canvas canvas = Canvas(
+        recorder,
+        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      );
+
+      _paintComposition(
+        canvas: canvas,
+        size: Size(width.toDouble(), height.toDouble()),
+        plan: plan,
+        plySpec: plySpec,
+        theme: theme,
+        pieceStyle: pieceStyle,
+        coordinateMode: coordinateMode,
+        flipped: flipped,
+        extraArrows: extraArrows,
+      );
+
+      ui.Picture? picture;
+      ui.Image? image;
+      bool gpuOk = false;
+      try {
+        picture = recorder.endRecording();
+        image = await picture.toImage(width, height);
+        final ByteData? byteData = await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        );
+        if (byteData != null) {
+          final Uint8List rawView = byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            math.min(byteData.lengthInBytes, targetBuffer.lengthInBytes),
+          );
+          targetBuffer.setAll(0, rawView);
+          gpuOk = _hasVisibleBoardContrast(targetBuffer, width, height);
+        }
+      } catch (_) {
+        gpuOk = false;
+      } finally {
+        image?.dispose();
+        picture?.dispose();
       }
-      final Uint8List rawView = byteData.buffer.asUint8List(
-        byteData.offsetInBytes,
-        math.min(byteData.lengthInBytes, targetBuffer.lengthInBytes),
-      );
-      targetBuffer.setAll(0, rawView);
-    } finally {
-      image?.dispose();
-      picture?.dispose();
+      if (!gpuOk) {
+        VideoCpuRasterizer.rasterize(
+          rgba: targetBuffer,
+          plan: plan,
+          plySpec: plySpec,
+          theme: theme,
+          pieceStyle: pieceStyle,
+          coordinateMode: coordinateMode,
+          flipped: flipped,
+          extraArrows: extraArrows,
+        );
+      }
     }
 
     int nonTransparentSample = 0;
@@ -126,6 +161,7 @@ class VideoFrameRasterizer {
     VectorPieceStyle pieceStyle = VectorPieceStyle.classicStaunton,
     CoordinateDisplayMode coordinateMode = CoordinateDisplayMode.insideCorners,
     bool flipped = false,
+    bool forceCpuRasterizer = false,
     bool Function()? isCancelled,
   }) async {
     int processedPlies = 0;
@@ -140,11 +176,35 @@ class VideoFrameRasterizer {
         pieceStyle: pieceStyle,
         coordinateMode: coordinateMode,
         flipped: flipped,
+        forceCpuRasterizer: forceCpuRasterizer,
       );
       await onPlyFrame(frame);
       processedPlies += 1;
     }
     return processedPlies;
+  }
+
+  static bool _hasVisibleBoardContrast(Uint8List rgba, int w, int h) {
+    if (rgba.lengthInBytes < 16 || w < 16 || h < 16) return false;
+    final int refR = rgba[0];
+    final int refG = rgba[1];
+    final int refB = rgba[2];
+    int distinct = 0;
+    for (int gy = 1; gy <= 7; gy++) {
+      final int y = (h * gy) ~/ 8;
+      for (int gx = 1; gx <= 7; gx++) {
+        final int x = (w * gx) ~/ 8;
+        final int p = (y * w + x) * 4;
+        if ((rgba[p] - refR).abs() +
+                (rgba[p + 1] - refG).abs() +
+                (rgba[p + 2] - refB).abs() >
+            12) {
+          distinct += 1;
+          if (distinct >= 4) return true;
+        }
+      }
+    }
+    return false;
   }
 
   void _paintComposition({

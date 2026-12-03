@@ -173,6 +173,15 @@ class StudyNotebookNoteDto {
     );
   }
 
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title,
+        'fen': fen,
+        'tag': tag,
+        'body': body,
+        if (linePgn != null) 'line_pgn': linePgn,
+      };
+
   final String id;
   final String title;
   final String fen;

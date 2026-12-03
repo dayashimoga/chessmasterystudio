@@ -79,7 +79,7 @@ class EvalBarWidget extends StatelessWidget {
       child: Tooltip(
         message: hasGenuineEval
             ? '$label (Depth ${evaluation!.depth}, ${evaluation!.nodes} nodes)'
-            : (status.failureMessage ?? 'Engine Unavailable'),
+            : 'Engine Unavailable — connect Stockfish in Engine Manager for UCI eval',
         child: Container(
           key: const ValueKey<String>('eval_bar_widget'),
           width: horizontal ? double.infinity : 28,

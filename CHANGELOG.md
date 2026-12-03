@@ -617,3 +617,49 @@
 ### Verified & Approved
 - **Real Artifact Smoke Checks:** Served `app/build/web/` over HTTP verifying `200 OK` across HTML/JS/JSON/manifest/`studio_ffi.wasm` (`00 61 73 6D` magic) + `36/36` SHA-256 verification; instantiated packaged `app/build/web/assets/assets/wasm/studio_ffi.wasm` in Node (`123` exports) executing `create_session`, `1. e4`, `build_video_render_plan` (`7` plies / `282` frames), and `destroy_session`; verified `target/release/studio_ffi.dll` across `102/102` Flutter tests.
 - **Full Post-Build Quality Gate:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`82` active passed, `1` ignored deep Perft), `cargo deny check` (`ok`), `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`102/102` passed), and final `qa-reviewer` (`5a9188bd`) sign-off (`PASS / APPROVED`).
+
+
+## [Stage 12.1.1] - Web Persistence Resilience, GM Studio Recovery & Built-In Offline Computer Sparring
+### Added / Changed
+- **Web SQLite Resilience & GM Classics Recovery:** Added pure-Dart browser `localStorage` fallback store ([web_store_backend.dart](file:///H:/chessmasterystudio/app/lib/src/storage/web_store_backend.dart), [storage_web_kv_web.dart](file:///H:/chessmasterystudio/app/lib/src/storage/storage_web_kv_web.dart), [storage_executor_web.dart](file:///H:/chessmasterystudio/app/lib/src/storage/storage_executor_web.dart), [studio_database.dart](file:///H:/chessmasterystudio/app/lib/src/storage/studio_database.dart)) when `sql.js` is absent, and guarded `MasterGamesController.reloadPersistedState()` so all `18` Classics load reliably on Web and error paths.
+- **Built-In Offline Computer Sparring (`ADR-0002` / `ADR-0004`):** Implemented deterministic Rust minimax+quiescence move selector [`crates/analysis_core/src/sparring.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/sparring.rs) routed strictly through `chess_core`, exposed via C-ABI/WASM (`studio_ffi_select_sparring_move` / `studio_wasm_select_sparring_move`), JS bridge ([wasm_bridge.js](file:///H:/chessmasterystudio/app/web/wasm_bridge.js)), and Flutter Play Mode (`PlayOpponentMode`: `Auto`, `Built-In Tactician`, `Stockfish UCI Only`), tagged explicitly `"Built-In Tactician (Offline — Not Stockfish)"`.
+- **Board Overlay Cleanup:** Simplified offline `EvalBarWidget` tooltip ([eval_bar_widget.dart](file:///H:/chessmasterystudio/app/lib/src/analysis/eval_bar_widget.dart)) to concise status text instead of floating verbose setup strings across the chessboard.
+
+### Verified & Approved
+- **Rust & Licensing:** `cargo fmt --all -- --check`, native & `wasm32` `cargo clippy -- -D warnings`, `cargo test --workspace` (`84` active passed, `1` ignored release Perft), `cargo deny check` (`ok`), and `cargo audit` (`0` advisories).
+- **Flutter & Web Artifacts:** `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`104/104` passed including `WebStoreBackend` + GM resilience + Built-In Tactician `1. d4` tests), rebuilt `target/release/studio_ffi.dll`, `app/assets/wasm/studio_ffi.wasm`, and `app/build/web/`.
+- **Approvals:** `security-licensing-auditor` (`5e43cd3b`) and `qa-reviewer` (`5a9188bd`) — both **`APPROVED`**.
+
+
+## [Stage 12.1.2] - Decodable H.264 CAVLC MP4 Encoder, Web Rasterizer Fix & Video Playback Controls
+### Fixed & Added
+- **Universal Clean-Room H.264 Baseline CAVLC Encoder:** Added [video_h264_cavlc.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_h264_cavlc.dart) and updated [video_mp4_writer.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_mp4_writer.dart) with `Intra_16x16` + Chroma `8x8` CAVLC encoding, H.264 §7.3.1 `0x03` emulation prevention, §8.3.4.1 subblock Chroma DC prediction, `dart2js`-safe non-negative integer arithmetic (eliminating crimson/unsigned `>>` wrap), `MaxFrameNum = 256` with IDR GOP splitting, BT.601 VUI colorimetry, and `disable_deblocking_filter_idc = 1`.
+- **Cross-Platform Pure-Dart CPU RGBA Rasterizer:** Added [video_cpu_rasterizer.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_cpu_rasterizer.dart) and wired it into [video_frame_rasterizer.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_frame_rasterizer.dart) (`kIsWeb`, `forceCpuRasterizer`, and automatic uniform-contrast GPU fallback) so Web CanvasKit and desktop/mobile exports render crisp boards, pieces, arrows, highlights, and mixed-case move annotations inside one reusable `O(W*H*4)` RGBA buffer.
+- **Storyboard Playback Controls, Speed & Annotations:** Added Rewind, Prev Step, Play/Pause, Next Step, Jump to End, Loop, Playback Speed (`0.25x`–`2.0x`), Export Move Pace (`0.8s..3.5s/move`, default `1.8s`), Move Annotation Card, and clickable Move Timeline Chips in [video_export_controller.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_export_controller.dart) and [game_to_video_studio_panel.dart](file:///H:/chessmasterystudio/app/lib/src/video/game_to_video_studio_panel.dart).
+
+### Verified & Approved
+- **Real Decoder Verification:** Decoded exported CAVLC MP4 with `vlc.exe --video-filter=scene` (`1.02 MB`, `1280x720`) and visually confirmed crisp chessboard, pieces, arrows, and commentary frames.
+- **Quality & Audits:** `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`107/107` passed after final edit), `flutter build web --release` (`Built build\web`), and independent `security-licensing-auditor` + `qa-reviewer` (`APPROVED`).
+
+
+
+## [Stage 12.2.1] - 36 WCAG-Audited Board Themes, 4 Vector Piece Styles & Quick Theme Picker
+### Added / Changed
+- **36 Categorized WCAG 2.1 AA+ Board Themes:** Expanded [`BoardThemeRegistry`](file:///H:/chessmasterystudio/app/lib/src/board/board_theme.dart) from `8` to `36` presets organized across `Tournament` (`8`), `Stone & Wood` (`7`), `Dark & Neon` (`8`), `Editorial & Pastel` (`7`), and `Accessibility` (`6`), with automatic WCAG foreground contrast verification and live query/category search (`byCategory`, `search`).
+- **Two Additional Pure-Flutter Vector Piece Sets (`4` Total):** Implemented clean-room `modernNeo` and `tournamentClub` vector piece styles in [`vector_piece_painter.dart`](file:///H:/chessmasterystudio/app/lib/src/board/vector_piece_painter.dart) alongside `classicStaunton` and `minimalGeometric` (zero external SVGs, fonts, or GPL assets).
+- **1-Click Swatch Theme Picker:** Built [`board_theme_picker.dart`](file:///H:/chessmasterystudio/app/lib/src/board/board_theme_picker.dart) featuring live search, wrapped category filter chips, miniature `2x2` board swatches, and piece-style chips; wired a 1-click palette button (`quick_theme_picker_button`) in the [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) top `AppBar` and Board Controls drawer.
+
+### Verified & Approved
+- **Quality & Build:** `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`108/108` passed including 36-preset WCAG Light/Dark audit, `48`-variant piece gallery render, Quick Theme Picker widget test, and refreshed AppBar goldens), and `flutter build web --release` (`√ Built build\web`).
+- **Licensing & Approvals:** `cargo deny check licenses` (`licenses ok`), `cargo audit` (`0` vulnerabilities), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) — both **`APPROVED`**.
+
+
+## [Stage 12.3.1] - Structured Beginner-to-GM Academy, Visual Coach & Low-Click UX Overhaul
+### Added / Changed
+- **5-Stage Beginner-to-GM Learning Path:** Created [`learning_path_models.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/learning_path_models.dart) and added `academy_learning_path_card` inside [`lesson_player_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/lesson_player_widget.dart), grouping all 27 Rust-compiled curriculum modules into Stages `1–5` (`Beginner` through `Grandmaster`) with completion progress, stage filters, `Continue` CTA, and 1-click links to matching Historic GM Classics, FSRS Drills, and Play Simulations.
+- **Visual Coach Arrows & Study Plan Recommendations:** Extended [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart) to emit `BoardArrowSpec` arrows into [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart), added 1-tap `coach_quick_candidates_row` candidate chips, and added `coach_recommendations_card` combining FSRS due queues/Mistake DNA with 1-click Lesson, Puzzle, GM Game, and Simulation actions (preserving strict structural vs Stockfish UCI provenance).
+- **Guided Practice Simulations & 1-Click Quick Launch Bar:** Added 4 FIDE-valid simulation scenarios in [`play_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/play/play_panel_widget.dart) (`Italian Opening`, `Pawn Opposition`, `Lucena Rook Endgame`, `Checkmate Conversion`) routed strictly through Rust `chess_core`, plus a pinned 1-click `quick_launch_bar` (`Play AI`, `Academy`, `AI Coach`, `GM Classics`, `Puzzles & DNA`, `Video`, `Themes`) across mobile, tablet, and desktop layouts in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+
+### Verified & Approved
+- **Verification Suite:** Added [`academy_ux_overhaul_test.dart`](file:///H:/chessmasterystudio/app/test/academy_ux_overhaul_test.dart), refreshed affected shell layout goldens, and verified `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`110/110` passed), and `flutter build web --release` (`√ Built build\web`).
+- **Licensing & Reviews:** `cargo deny check licenses` (`licenses ok`), `cargo deny check advisories bans sources` (`ok`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) — both **`APPROVED`**.

@@ -336,26 +336,32 @@ class MasterGamesController extends ChangeNotifier {
       _seedDefaultOfflinePacks();
       return;
     }
-    final List<GmGameProgressDto> progressList =
-        await db.loadGmGameProgressAll();
-    final List<GmGameBookmarkDto> bookmarkList = await db.loadGmGameBookmarks();
-    final List<GmGameNoteDto> noteList = await db.loadGmGameNotes();
-    final List<GmOfflinePackDto> packList = await db.loadGmOfflinePacks();
-    if (_disposed) return;
+    try {
+      final List<GmGameProgressDto> progressList =
+          await db.loadGmGameProgressAll();
+      final List<GmGameBookmarkDto> bookmarkList =
+          await db.loadGmGameBookmarks();
+      final List<GmGameNoteDto> noteList = await db.loadGmGameNotes();
+      final List<GmOfflinePackDto> packList = await db.loadGmOfflinePacks();
+      if (_disposed) return;
 
-    _progressByGame
-      ..clear()
-      ..addEntries(
-        progressList.map(
-          (GmGameProgressDto p) =>
-              MapEntry<String, GmGameProgressDto>(p.gameId, p),
-        ),
-      );
-    _bookmarks = bookmarkList;
-    _notes = noteList;
-    _seedDefaultOfflinePacks();
-    for (final GmOfflinePackDto pack in packList) {
-      _offlinePacks[pack.era] = pack;
+      _progressByGame
+        ..clear()
+        ..addEntries(
+          progressList.map(
+            (GmGameProgressDto p) =>
+                MapEntry<String, GmGameProgressDto>(p.gameId, p),
+          ),
+        );
+      _bookmarks = bookmarkList;
+      _notes = noteList;
+      _seedDefaultOfflinePacks();
+      for (final GmOfflinePackDto pack in packList) {
+        _offlinePacks[pack.era] = pack;
+      }
+    } catch (_) {
+      // Never block curated classics from loading if browser/host persistence is restricted.
+      _seedDefaultOfflinePacks();
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:chess_mastery_studio/src/adaptive/adaptive_models.dart';
 import 'package:chess_mastery_studio/src/bridge/bridge_models.dart';
 import 'package:chess_mastery_studio/src/bridge/studio_bridge.dart';
 import 'package:chess_mastery_studio/src/onboarding/onboarding_models.dart';
+import 'package:chess_mastery_studio/src/openings/master_games_controller.dart';
 import 'package:chess_mastery_studio/src/openings/master_games_models.dart';
 import 'package:chess_mastery_studio/src/openings/prep_notebook_models.dart';
 import 'package:chess_mastery_studio/src/state/game_session_controller.dart';
@@ -545,5 +546,150 @@ void main() {
         }
       },
     );
+
+    test(
+      'WebStoreBackend roundtrips all StudioDatabase entities including GM packs and MasterGamesController stays resilient on DB error',
+      () async {
+        final StudioBridge bridge = createStudioBridge(
+          nativeLibraryPath: _resolveNativeLibraryPath(),
+        );
+        await bridge.ensureInitialized();
+
+        final StudioDatabase webDb = StudioDatabase.inMemoryWebStore();
+        try {
+          expect(await webDb.verifyIntegrity(), equals('ok'));
+
+          await webDb.upsertFsrsCard(
+            const FsrsCardStateDto(
+              cardId: 'card_web_1',
+              topicTag: 'tactics',
+              stability: 3.5,
+              difficulty: 4.2,
+              reps: 2,
+              lapses: 0,
+              elapsedDays: 1,
+              scheduledDays: 4,
+              dueDay: 14,
+              lastReviewDay: 10,
+              lastRating: FsrsRatingDto.good,
+            ),
+          );
+          await webDb.upsertGmGameProgress(
+            const GmGameProgressDto(
+              gameId: 'reti_bogoljubow_1924',
+              studyMode: 'guess_the_move',
+              lastPly: 12,
+              completed: true,
+              predictionAttempts: 6,
+              predictionCorrect: 5,
+              accuracyPct: 83.3,
+              updatedAtEpochMs: 5000,
+            ),
+          );
+          await webDb.upsertGmGameBookmark(
+            const GmGameBookmarkDto(
+              bookmarkId: 'bm_1',
+              gameId: 'reti_bogoljubow_1924',
+              ply: 12,
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              label: 'Queen-knight blockade',
+              createdAtEpochMs: 5001,
+            ),
+          );
+          await webDb.upsertGmGameNote(
+            const GmGameNoteDto(
+              noteId: 'gn_1',
+              gameId: 'reti_bogoljubow_1924',
+              ply: 12,
+              fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+              body: 'Hypermodern flank control',
+              updatedAtEpochMs: 5002,
+            ),
+          );
+          await webDb.upsertGmOfflinePack(
+            const GmOfflinePackDto(
+              packId: 'pack_hypermodern',
+              era: MasterGameEraDto.hypermodern,
+              title: 'Hypermodern Classics Pack',
+              gameCount: 3,
+              downloaded: true,
+              bytesSize: 2200,
+              updatedAtEpochMs: 5003,
+            ),
+          );
+
+          final Map<String, int> counts = await webDb.tableCounts();
+          expect(counts['fsrs_cards'], equals(1));
+          expect(counts['gm_game_progress'], equals(1));
+          expect(counts['gm_game_bookmarks'], equals(1));
+          expect(counts['gm_game_notes'], equals(1));
+          expect(counts['gm_offline_packs'], equals(1));
+
+          final StudioSyncPayloadDto payload = await webDb.loadFullPayload();
+          expect(payload.fsrsCards.length, equals(1));
+          expect(payload.gmGameProgress.length, equals(1));
+          expect(payload.gmGameBookmarks.length, equals(1));
+          expect(payload.gmGameNotes.length, equals(1));
+          expect(payload.gmOfflinePacks.length, equals(1));
+
+          // Verify MasterGamesController initializes cleanly against WebStore.
+          final MasterGamesController gmWeb = MasterGamesController(
+            bridge: bridge,
+            database: webDb,
+          );
+          await gmWeb.ensureLoaded(force: true);
+          expect(gmWeb.games.length, equals(18));
+          expect(gmWeb.completedGamesCount, equals(1));
+          expect(gmWeb.errorMessage, isNull);
+          gmWeb.dispose();
+        } finally {
+          await webDb.close();
+        }
+
+        // Verify MasterGamesController still loads all 18 games even if DB throws.
+        final _FailingGmStudioDatabase failingDb = _FailingGmStudioDatabase();
+        final MasterGamesController gmResilient = MasterGamesController(
+          bridge: bridge,
+          database: failingDb,
+        );
+        try {
+          await gmResilient.ensureLoaded(force: true);
+          expect(gmResilient.games.length, equals(18));
+          expect(gmResilient.totalCatalogCount, equals(18));
+          expect(gmResilient.errorMessage, isNull);
+        } finally {
+          gmResilient.dispose();
+          await failingDb.close();
+        }
+      },
+    );
   });
+}
+
+class _FailingGmStudioDatabase implements StudioDatabase {
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<List<GmGameProgressDto>> loadGmGameProgressAll() async {
+    throw UnsupportedError('Simulated sql.js missing on Web');
+  }
+
+  @override
+  Future<List<GmGameBookmarkDto>> loadGmGameBookmarks({String? gameId}) async {
+    throw UnsupportedError('Simulated sql.js missing on Web');
+  }
+
+  @override
+  Future<List<GmGameNoteDto>> loadGmGameNotes({String? gameId}) async {
+    throw UnsupportedError('Simulated sql.js missing on Web');
+  }
+
+  @override
+  Future<List<GmOfflinePackDto>> loadGmOfflinePacks() async {
+    throw UnsupportedError('Simulated sql.js missing on Web');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

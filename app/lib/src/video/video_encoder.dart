@@ -179,6 +179,7 @@ class StreamingVideoEncoder {
     VectorPieceStyle pieceStyle = VectorPieceStyle.classicStaunton,
     CoordinateDisplayMode coordinateMode = CoordinateDisplayMode.insideCorners,
     bool flipped = false,
+    bool forceCpuRasterizer = false,
     SoundThemePreset soundPreset = SoundThemePreset.woodThud,
     bool writeCompanionCaptions = true,
     bool useFrameCache = true,
@@ -286,6 +287,7 @@ class StreamingVideoEncoder {
             pieceStyle: pieceStyle,
             coordinateMode: coordinateMode,
             flipped: flipped,
+            forceCpuRasterizer: forceCpuRasterizer,
           );
           rgba = rasterized.rgbaBytes;
           if (useFrameCache && maxCachedPlySnapshots > 0) {

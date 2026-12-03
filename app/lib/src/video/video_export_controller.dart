@@ -85,12 +85,21 @@ class VideoExportController extends ChangeNotifier {
   VideoExportController({
     required this.bridge,
     StreamingVideoEncoder? encoder,
-    Duration previewStepInterval = const Duration(milliseconds: 650),
+    Duration previewStepInterval = const Duration(milliseconds: 1600),
     VideoEncoderCapabilityReport? initialCapabilities,
   })  : _encoder = encoder ?? StreamingVideoEncoder(),
         _previewStepInterval = previewStepInterval,
         _capabilities =
             initialCapabilities ?? VideoEncoderCapabilityProbe.detect();
+
+  static const List<double> supportedPlaybackSpeeds = <double>[
+    0.25,
+    0.5,
+    0.75,
+    1.0,
+    1.5,
+    2.0,
+  ];
 
   final StudioBridge bridge;
   final StreamingVideoEncoder _encoder;
@@ -99,7 +108,9 @@ class VideoExportController extends ChangeNotifier {
   VideoAspectPresetDto _aspect = VideoAspectPresetDto.landscape16x9;
   VideoResolutionPresetDto _resolution = VideoResolutionPresetDto.hd720p;
   int _fps = 24;
-  int _msPerPly = 1200;
+  int _msPerPly = 1800;
+  double _playbackSpeed = 1.0;
+  bool _loopPlayback = false;
   int _introMs = 1200;
   int _outroMs = 1600;
   bool _includeArrows = true;
@@ -152,6 +163,25 @@ class VideoExportController extends ChangeNotifier {
   VideoRenderPlanDto? get plan => _plan;
   bool get isPlanStale => _planStale;
   int get previewPlyIndex => _previewPlyIndex;
+  double get playbackSpeed => _playbackSpeed;
+  bool get loopPlayback => _loopPlayback;
+  Duration get effectivePreviewInterval => Duration(
+        milliseconds: (_previewStepInterval.inMilliseconds / _playbackSpeed)
+            .round()
+            .clamp(15, 20000),
+      );
+  int get currentPreviewElapsedMs {
+    final VideoRenderPlanDto? currentPlan = _plan;
+    if (currentPlan == null || currentPlan.frames.isEmpty || currentPlan.fps <= 0) {
+      return 0;
+    }
+    final int safeIdx = _previewPlyIndex.clamp(0, currentPlan.frames.length - 1);
+    int framesBefore = 0;
+    for (int i = 0; i < safeIdx; i++) {
+      framesBefore += currentPlan.frames[i].frameCount;
+    }
+    return ((framesBefore * 1000) / currentPlan.fps).round();
+  }
   bool get isPreviewPlaying => _previewTimer?.isActive ?? false;
   bool get isBusy =>
       _state == VideoExportState.planning ||
@@ -301,6 +331,43 @@ class VideoExportController extends ChangeNotifier {
     return _capabilities;
   }
 
+  void setPlaybackSpeed(double speed) {
+    final double clamped = speed.clamp(0.25, 2.0);
+    if ((_playbackSpeed - clamped).abs() < 0.001) return;
+    _playbackSpeed = clamped;
+    if (isPreviewPlaying) {
+      _schedulePreviewTimer();
+    }
+    _safeNotify();
+  }
+
+  void setLoopPlayback(bool enabled) {
+    if (_loopPlayback == enabled) return;
+    _loopPlayback = enabled;
+    _safeNotify();
+  }
+
+  void rewindToStart() {
+    final VideoRenderPlanDto? currentPlan = _plan;
+    if (currentPlan == null || currentPlan.frames.isEmpty) return;
+    pausePreviewPlayback();
+    if (_previewPlyIndex != 0) {
+      _previewPlyIndex = 0;
+      _safeNotify();
+    }
+  }
+
+  void jumpToEnd() {
+    final VideoRenderPlanDto? currentPlan = _plan;
+    if (currentPlan == null || currentPlan.frames.isEmpty) return;
+    pausePreviewPlayback();
+    final int last = currentPlan.frames.length - 1;
+    if (_previewPlyIndex != last) {
+      _previewPlyIndex = last;
+      _safeNotify();
+    }
+  }
+
   void jumpToPreviewPly(int index) {
     final VideoRenderPlanDto? currentPlan = _plan;
     if (currentPlan == null || currentPlan.frames.isEmpty) {
@@ -320,7 +387,12 @@ class VideoExportController extends ChangeNotifier {
       return;
     }
     if (_previewPlyIndex + 1 >= currentPlan.frames.length) {
-      pausePreviewPlayback();
+      if (_loopPlayback) {
+        _previewPlyIndex = 0;
+        _safeNotify();
+      } else {
+        pausePreviewPlayback();
+      }
       return;
     }
     _previewPlyIndex += 1;
@@ -347,24 +419,35 @@ class VideoExportController extends ChangeNotifier {
     if (_previewPlyIndex >= currentPlan.frames.length - 1) {
       _previewPlyIndex = 0;
     }
+    _schedulePreviewTimer();
+    _safeNotify();
+  }
+
+  void _schedulePreviewTimer() {
     _previewTimer?.cancel();
-    _previewTimer = Timer.periodic(_previewStepInterval, (_) {
+    _previewTimer = Timer.periodic(effectivePreviewInterval, (_) {
       if (_disposed) {
         _previewTimer?.cancel();
         _previewTimer = null;
         return;
       }
       final VideoRenderPlanDto? activePlan = _plan;
-      if (activePlan == null ||
-          activePlan.frames.isEmpty ||
-          _previewPlyIndex + 1 >= activePlan.frames.length) {
+      if (activePlan == null || activePlan.frames.isEmpty) {
         pausePreviewPlayback();
+        return;
+      }
+      if (_previewPlyIndex + 1 >= activePlan.frames.length) {
+        if (_loopPlayback) {
+          _previewPlyIndex = 0;
+          _safeNotify();
+        } else {
+          pausePreviewPlayback();
+        }
         return;
       }
       _previewPlyIndex += 1;
       _safeNotify();
     });
-    _safeNotify();
   }
 
   void pausePreviewPlayback() {

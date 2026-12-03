@@ -9,9 +9,10 @@ use std::sync::{Mutex, OnceLock};
 
 use analysis_core::{
     build_grounded_fact_sheet, build_llm_coach_prompt, diagnose_candidate_move,
-    evaluate_gm_thinking_workflow, explain_position_with_adapter, CandidateMoveDiagnosis,
-    CandidateMoveEvalInput, CoachExplanationResponse, GmWorkflowInput, GmWorkflowReport,
-    GroundedLlmPromptPayload, GroundedPvSummary, OfflineGroundedCoach,
+    evaluate_gm_thinking_workflow, explain_position_with_adapter, select_builtin_sparring_move,
+    BuiltinSparringMove, BuiltinSparringRequest, CandidateMoveDiagnosis, CandidateMoveEvalInput,
+    CoachExplanationResponse, GmWorkflowInput, GmWorkflowReport, GroundedLlmPromptPayload,
+    GroundedPvSummary, OfflineGroundedCoach,
 };
 use chess_core::GameSession;
 use engine_uci::{
@@ -737,5 +738,23 @@ pub fn handle_select_style_move(payload_json: &str) -> String {
     match select_style_move_from_evaluation(&req.fen, &req.evaluation, req.style) {
         Ok(picked) => serialize_envelope(BridgeEnvelope::success(picked)),
         Err(e) => err_from_engine::<Option<StyledEngineMove>>(&e),
+    }
+}
+
+/// Selects a deterministic, FIDE-legal built-in computer sparring move (`Subphase 12.1.1`)
+/// with explicit non-Stockfish provenance when external Stockfish UCI is unavailable.
+pub fn handle_select_sparring_move(payload_json: &str) -> String {
+    let req: BuiltinSparringRequest = match serde_json::from_str(payload_json) {
+        Ok(r) => r,
+        Err(e) => {
+            return err_json::<BuiltinSparringMove>(
+                "InvalidPayload",
+                format!("Failed to parse select_sparring_move payload: {e}"),
+            );
+        }
+    };
+    match select_builtin_sparring_move(&req) {
+        Ok(picked) => serialize_envelope(BridgeEnvelope::success(picked)),
+        Err(msg) => err_json::<BuiltinSparringMove>("SparringMoveFailed", msg),
     }
 }

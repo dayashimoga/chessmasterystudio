@@ -168,6 +168,21 @@ class StudyTelemetryEventDto {
         'recorded_day': recordedDay,
       };
 
+  factory StudyTelemetryEventDto.fromJson(Map<String, dynamic> json) {
+    return StudyTelemetryEventDto(
+      eventId: json['event_id'] as String,
+      phase: GamePhaseBucketDto.tryParse(json['phase'] as String?) ??
+          GamePhaseBucketDto.middlegame,
+      motif: json['motif'] as String,
+      correct: json['correct'] as bool,
+      severityWinLossPct:
+          (json['severity_win_loss_pct'] as num?)?.toDouble() ?? 0.0,
+      solveTimeMs: (json['solve_time_ms'] as num?)?.toInt() ?? 0,
+      hintsUsed: (json['hints_used'] as num?)?.toInt() ?? 0,
+      recordedDay: (json['recorded_day'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   final String eventId;
   final GamePhaseBucketDto phase;
   final String motif;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../board/board_theme.dart';
 import '../bridge/bridge_models.dart';
+import '../curriculum/learning_path_models.dart';
 import '../engine/engine_controller.dart';
 import 'chess_clock.dart';
 import 'play_mode_controller.dart';
@@ -127,6 +128,7 @@ class PlayPanelWidget extends StatelessWidget {
     required this.theme,
     this.onOpenReview,
     this.onOpenEngineManager,
+    this.onLaunchSimulation,
   });
 
   final PlayModeController playController;
@@ -135,6 +137,7 @@ class PlayPanelWidget extends StatelessWidget {
   final StudioBoardTheme theme;
   final VoidCallback? onOpenReview;
   final VoidCallback? onOpenEngineManager;
+  final void Function(String fen, String title)? onLaunchSimulation;
 
   @override
   Widget build(BuildContext context) {
@@ -186,6 +189,32 @@ class PlayPanelWidget extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
+            DropdownButtonFormField<PlayOpponentMode>(
+              key: const ValueKey<String>('play_opponent_mode_dropdown'),
+              initialValue: playController.opponentMode,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Opponent Engine Mode',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              items: PlayOpponentMode.values
+                  .map(
+                    (PlayOpponentMode m) => DropdownMenuItem<PlayOpponentMode>(
+                      value: m,
+                      child: Text(
+                        m.label,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (PlayOpponentMode? v) {
+                if (v != null) playController.setOpponentMode(v);
+              },
+            ),
+            const SizedBox(height: 8),
             DropdownButtonFormField<OpponentDifficultyPresetDto>(
               key: const ValueKey<String>('play_difficulty_dropdown'),
               initialValue: playController.difficulty,
@@ -332,24 +361,32 @@ class PlayPanelWidget extends StatelessWidget {
               key: const ValueKey<String>('play_engine_status_banner'),
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: engineController.isAvailable
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHighest,
+                color: !playController.hasAnyPlayableOpponent
+                    ? scheme.surfaceContainerHighest
+                    : (playController.isUsingBuiltInOpponent
+                          ? scheme.secondaryContainer
+                          : scheme.primaryContainer),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: scheme.outlineVariant),
               ),
               child: Text(
-                engineController.isAvailable
-                    ? (playController.engineThinking
-                          ? '${engineController.status.engineName ?? "Stockfish"} thinking (depth ${playController.difficulty.searchDepth}, ${playController.style.label})...'
-                          : '${engineController.status.engineName ?? "Stockfish"} ready — ${playController.difficulty.label}, ${playController.style.label}')
-                    : (engineController.unavailableReason ??
-                          'Engine Unavailable — connect a Stockfish UCI binary to play against calibrated engine opponents.'),
+                !playController.hasAnyPlayableOpponent
+                    ? (engineController.unavailableReason ??
+                          'Engine Unavailable — connect a Stockfish UCI binary to play against calibrated engine opponents.')
+                    : (playController.isUsingBuiltInOpponent
+                          ? (playController.engineThinking
+                                ? 'Built-In Tactician (Offline — Not Stockfish) thinking (${playController.difficulty.label}, ${playController.style.label})...'
+                                : 'Built-In Tactician (Offline — Not Stockfish) active — ${playController.difficulty.label}, ${playController.style.label}. Legal FIDE sparring ready; connect Stockfish in Engine Manager for UCI grandmaster play.')
+                          : (playController.engineThinking
+                                ? '${engineController.status.engineName ?? "Stockfish"} thinking (depth ${playController.difficulty.searchDepth}, ${playController.style.label})...'
+                                : '${engineController.status.engineName ?? "Stockfish"} ready — ${playController.difficulty.label}, ${playController.style.label}')),
                 style: TextStyle(
                   fontSize: 12,
-                  color: engineController.isAvailable
-                      ? scheme.onPrimaryContainer
-                      : scheme.onSurface,
+                  color: !playController.hasAnyPlayableOpponent
+                      ? scheme.onSurface
+                      : (playController.isUsingBuiltInOpponent
+                            ? scheme.onSecondaryContainer
+                            : scheme.onPrimaryContainer),
                 ),
               ),
             ),
@@ -421,6 +458,62 @@ class PlayPanelWidget extends StatelessWidget {
                 playController.lastEngineMoveReason!,
                 key: const ValueKey<String>('play_style_reason_text'),
                 style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+              ),
+            ],
+            if (onLaunchSimulation != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Container(
+                key: const ValueKey<String>('play_simulation_card'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Guided Practice Simulations (vs AI)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Load key endgame & tactical scenarios directly against the engine.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: <Widget>[
+                        for (final GuidedSimulationPreset sim
+                            in GuidedSimulationPreset.presets)
+                          ActionChip(
+                            key: ValueKey<String>('play_sim_${sim.id}'),
+                            avatar: const Icon(
+                              Icons.sports_esports_outlined,
+                              size: 14,
+                            ),
+                            label: Text(
+                              sim.label,
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            tooltip: sim.subtitle,
+                            onPressed: () =>
+                                onLaunchSimulation!(sim.fen, sim.label),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
             if (playController.statusMessage != null) ...<Widget>[

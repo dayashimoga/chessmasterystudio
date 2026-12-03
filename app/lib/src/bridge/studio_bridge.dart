@@ -166,6 +166,15 @@ abstract interface class StudioBridge {
     required OpponentPlayingStyleDto style,
   });
 
+  /// Selects a FIDE-legal move from Rust `analysis_core::sparring` with
+  /// explicit non-Stockfish `"builtin_offline_sparring"` provenance (`12.1.1`).
+  Future<BuiltinSparringMoveDto> selectSparringMove({
+    required String fen,
+    required OpponentDifficultyPresetDto difficulty,
+    required OpponentPlayingStyleDto style,
+    int seed = 0,
+  });
+
   Future<PostGameReviewReportDto> evaluatePostGameReview({
     String? engineName,
     required List<ReviewPlyEvalInputDto> plies,

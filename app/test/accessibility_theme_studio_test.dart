@@ -42,8 +42,10 @@ void main() {
   });
 
   group('Subphase 11.2 WCAG Contrast Audit & Custom Theme Safety', () {
-    test('all 8 built-in presets pass WCAG AA+ audit across Light/Dark & auto-fix repairs bad foregrounds',
+    test('all 36 built-in presets pass WCAG AA+ audit across Light/Dark & auto-fix repairs bad foregrounds',
         () {
+      expect(BoardThemeRegistry.all.length, greaterThanOrEqualTo(32));
+      expect(BoardThemeRegistry.all.length, equals(36));
       for (final StudioBoardTheme presetTheme in BoardThemeRegistry.all) {
         final StudioThemeContrastAudit audit = presetTheme.auditContrast();
         expect(
@@ -301,6 +303,114 @@ void main() {
               .selected,
           isTrue,
         );
+
+        await tester.runAsync(() async {
+          session.dispose();
+        });
+      },
+    );
+
+    testWidgets(
+      '12.2.1 Quick Theme Picker filters 36 themes across categories, switches piece styles (modernNeo/tournamentClub), and updates StudioShell in 1 click',
+      (WidgetTester tester) async {
+        expect(
+          BoardThemeRegistry.byCategory(BoardThemeCategory.tournament).length,
+          equals(8),
+        );
+        expect(
+          BoardThemeRegistry.byCategory(BoardThemeCategory.darkAndNeon).length,
+          equals(8),
+        );
+        expect(
+          BoardThemeRegistry.search(query: 'Cyber').single.preset,
+          equals(BoardThemePreset.cyberTeal),
+        );
+        expect(VectorPieceStyle.values.length, equals(4));
+
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final GameSessionController session = GameSessionController(
+          bridge: bridge,
+        );
+        await tester.runAsync(() => session.initialize());
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StudioShell(
+              bridge: bridge,
+              controller: session,
+              initialTheme: BoardThemePreset.classic,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1-click Quick Theme Picker from top bar
+        final Finder paletteBtn = find.byKey(
+          const ValueKey<String>('quick_theme_picker_button'),
+        );
+        expect(paletteBtn, findsOneWidget);
+        await tester.tap(paletteBtn);
+        await tester.pumpAndSettle();
+        final Finder dialog = find.byKey(
+          const ValueKey<String>('quick_theme_picker_dialog'),
+        );
+        expect(dialog, findsOneWidget);
+
+        // Filter to Dark & Neon category and select Emerald Night
+        await tester.tap(
+          find.descendant(
+            of: dialog,
+            matching: find.byKey(const ValueKey<String>('theme_cat_darkAndNeon')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final Finder emeraldChip = find.descendant(
+          of: dialog,
+          matching: find.byKey(const ValueKey<String>('theme_chip_emeraldNight')),
+        );
+        await tester.ensureVisible(emeraldChip);
+        await tester.tap(emeraldChip);
+        await tester.pumpAndSettle();
+
+        // Also verify search field narrows presets cleanly
+        await tester.enterText(
+          find.descendant(
+            of: dialog,
+            matching: find.byKey(
+              const ValueKey<String>('theme_picker_search_field'),
+            ),
+          ),
+          'emerald',
+        );
+        await tester.pumpAndSettle();
+        expect(emeraldChip, findsOneWidget);
+
+        // Switch piece style to Modern Neo and Tournament Club
+        final Finder modernNeoChip = find.descendant(
+          of: dialog,
+          matching: find.byKey(const ValueKey<String>('piece_style_modernNeo')),
+        );
+        await tester.ensureVisible(modernNeoChip);
+        await tester.tap(modernNeoChip);
+        await tester.pumpAndSettle();
+        final Finder clubChip = find.descendant(
+          of: dialog,
+          matching: find.byKey(
+            const ValueKey<String>('piece_style_tournamentClub'),
+          ),
+        );
+        await tester.ensureVisible(clubChip);
+        await tester.tap(clubChip);
+        await tester.pumpAndSettle();
+
+        // Close dialog
+        await tester.tap(
+          find.byKey(const ValueKey<String>('quick_theme_picker_close')),
+        );
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
 
         await tester.runAsync(() async {
           session.dispose();

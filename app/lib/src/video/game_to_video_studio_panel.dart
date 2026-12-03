@@ -765,6 +765,30 @@ class _GameToVideoStudioPanelState extends State<GameToVideoStudioPanel> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Export Move Pace (Seconds per Move)',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: t.panelText.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <int>[800, 1200, 1800, 2500, 3500]
+                .map(
+                  (int ms) => ChoiceChip(
+                    key: ValueKey<String>('video_pace_$ms'),
+                    label: Text('${(ms / 1000).toStringAsFixed(1)}s/move'),
+                    selected: c.msPerPly == ms,
+                    onSelected: c.isBusy ? null : (_) => c.msPerPly = ms,
+                  ),
+                )
+                .toList(growable: false),
+          ),
         ],
       ),
     );
@@ -777,6 +801,16 @@ class _GameToVideoStudioPanelState extends State<GameToVideoStudioPanel> {
     VideoPlyFrameSpecDto? spec,
   ) {
     final int maxIdx = (plan.frames.length - 1).clamp(0, 999999);
+    final String elapsedSec =
+        (c.currentPreviewElapsedMs / 1000).toStringAsFixed(1);
+    final String totalSec = (plan.totalDurationMs / 1000).toStringAsFixed(1);
+    final String annotationText =
+        (spec?.comment != null && spec!.comment!.trim().isNotEmpty)
+            ? spec.comment!.trim()
+            : (spec == null || spec.ply == 0
+                  ? 'Initial position — press Play or Step Forward to walk through the game.'
+                  : 'Move ${spec.moveNumberLabel} (${spec.fromSquare ?? ""} -> ${spec.toSquare ?? ""})');
+
     return _buildCardContainer(
       t,
       key: const ValueKey<String>('video_preview_card'),
@@ -795,7 +829,10 @@ class _GameToVideoStudioPanelState extends State<GameToVideoStudioPanel> {
           Text(
             'Attribution: ${plan.sourceAttribution}',
             key: const ValueKey<String>('video_preview_attribution_banner'),
-            style: TextStyle(fontSize: 11, color: t.panelText.withValues(alpha: 0.72)),
+            style: TextStyle(
+              fontSize: 11,
+              color: t.panelText.withValues(alpha: 0.72),
+            ),
           ),
           const SizedBox(height: 6),
           Row(
@@ -807,26 +844,73 @@ class _GameToVideoStudioPanelState extends State<GameToVideoStudioPanel> {
                       : 'Ply ${spec.ply}/$maxIdx: ${spec.moveNumberLabel}',
                   key: const ValueKey<String>('video_preview_move_label'),
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                     color: t.panelText,
                   ),
                 ),
               ),
               Text(
-                '${(plan.totalDurationMs / 1000).toStringAsFixed(1)}s',
-                style: TextStyle(fontSize: 11.5, color: t.panelText.withValues(alpha: 0.72)),
+                '${elapsedSec}s / ${totalSec}s',
+                key: const ValueKey<String>('video_preview_time_label'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: t.panelText.withValues(alpha: 0.78),
+                ),
               ),
             ],
           ),
-          if (spec?.comment != null && spec!.comment!.trim().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                spec.comment!,
-                style: TextStyle(fontSize: 11.5, color: t.previewBorder),
+          const SizedBox(height: 6),
+          Container(
+            key: const ValueKey<String>('video_preview_annotation_card'),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: t.workspaceBackground.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: t.previewBorder.withValues(alpha: 0.35),
               ),
             ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 14,
+                      color: t.previewBorder,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Move Annotation',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: t.previewBorder,
+                      ),
+                    ),
+                    if (spec?.checkingKingSquare != null) ...<Widget>[
+                      const SizedBox(width: 8),
+                      Text(
+                        'CHECK',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: t.checkRing,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  annotationText,
+                  style: TextStyle(fontSize: 11.5, color: t.panelText),
+                ),
+              ],
+            ),
+          ),
           if (maxIdx > 0)
             Slider(
               key: const ValueKey<String>('video_preview_scrubber'),
@@ -837,33 +921,114 @@ class _GameToVideoStudioPanelState extends State<GameToVideoStudioPanel> {
               onChanged: (double v) => c.jumpToPreviewPly(v.round()),
             ),
           Wrap(
-            spacing: 8,
+            spacing: 6,
             runSpacing: 6,
             children: <Widget>[
               OutlinedButton.icon(
+                key: const ValueKey<String>('video_preview_rewind_button'),
+                onPressed: c.previewPlyIndex > 0 ? c.rewindToStart : null,
+                icon: const Icon(Icons.fast_rewind_rounded, size: 16),
+                label: const Text('Rewind'),
+              ),
+              OutlinedButton.icon(
                 key: const ValueKey<String>('video_preview_prev_button'),
                 onPressed: c.previewPlyIndex > 0 ? c.previousPreviewPly : null,
-                icon: const Icon(Icons.skip_previous, size: 16),
+                icon: const Icon(Icons.skip_previous_rounded, size: 16),
                 label: const Text('Prev'),
               ),
               FilledButton.icon(
                 key: const ValueKey<String>('video_preview_play_button'),
                 onPressed: c.togglePreviewPlayback,
                 icon: Icon(
-                  c.isPreviewPlaying ? Icons.pause : Icons.play_arrow,
+                  c.isPreviewPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
                   size: 16,
                 ),
                 label: Text(c.isPreviewPlaying ? 'Pause' : 'Play'),
               ),
               OutlinedButton.icon(
                 key: const ValueKey<String>('video_preview_next_button'),
-                onPressed:
-                    c.previewPlyIndex < maxIdx ? c.nextPreviewPly : null,
-                icon: const Icon(Icons.skip_next, size: 16),
+                onPressed: c.previewPlyIndex < maxIdx ? c.nextPreviewPly : null,
+                icon: const Icon(Icons.skip_next_rounded, size: 16),
                 label: const Text('Next'),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey<String>('video_preview_end_button'),
+                onPressed: c.previewPlyIndex < maxIdx ? c.jumpToEnd : null,
+                icon: const Icon(Icons.fast_forward_rounded, size: 16),
+                label: const Text('End'),
+              ),
+              FilterChip(
+                key: const ValueKey<String>('video_preview_loop_toggle'),
+                label: const Text('Loop'),
+                selected: c.loopPlayback,
+                onSelected: c.setLoopPlayback,
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            'Playback Speed (${c.playbackSpeed}x)',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: t.panelText.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: VideoExportController.supportedPlaybackSpeeds
+                .map(
+                  (double spd) => ChoiceChip(
+                    key: ValueKey<String>(
+                      'video_speed_${spd.toString().replaceAll('.', '_')}',
+                    ),
+                    label: Text('${spd}x'),
+                    selected: (c.playbackSpeed - spd).abs() < 0.001,
+                    onSelected: (_) => c.setPlaybackSpeed(spd),
+                  ),
+                )
+                .toList(growable: false),
+          ),
+          if (plan.frames.length > 1) ...<Widget>[
+            const SizedBox(height: 8),
+            SizedBox(
+              key: const ValueKey<String>('video_preview_move_chips'),
+              height: 32,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: plan.frames.length,
+                separatorBuilder: (BuildContext _, int _) =>
+                    const SizedBox(width: 4),
+                itemBuilder: (BuildContext context, int i) {
+                  final VideoPlyFrameSpecDto f = plan.frames[i];
+                  final bool selected = i == c.previewPlyIndex;
+                  final bool annotated =
+                      f.comment != null && f.comment!.trim().isNotEmpty;
+                  return ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: selected
+                        ? t.selectedSquareTint.withValues(alpha: 0.6)
+                        : null,
+                    label: Text(
+                      annotated && f.ply > 0
+                          ? '${f.moveNumberLabel}*'
+                          : f.moveNumberLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                    onPressed: () => c.jumpToPreviewPly(i),
+                  );
+                },
+              ),
+            ),
+          ],
         ],
       ),
     );
