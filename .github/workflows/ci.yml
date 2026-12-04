@@ -232,14 +232,14 @@ jobs:
           chmod 0755 app/android/app/src/main/jniLibs/x86_64/libstockfish.so
           mkdir -p app/dist/android
           cp /tmp/stockfish-src/Copying.txt app/dist/android/STOCKFISH_GPL3_COPYING.txt
-          cat <<'EOF' > app/dist/android/STOCKFISH_SOURCE_OFFER.txt
-Stockfish Chess Engine (GPL-3.0-only) Accompanying Redistribution Notice
--------------------------------------------------------------------------
-The Android package bundles standalone unmodified Stockfish executables compiled
-strictly out-of-process behind the UCI stdin/stdout boundary (ADR-0002).
-Upstream source repository & tag: https://github.com/official-stockfish/Stockfish/tree/sf_17.1
-Full license text is included in STOCKFISH_GPL3_COPYING.txt alongside this release.
-EOF
+          printf '%s\n' \
+            'Stockfish Chess Engine (GPL-3.0-only) Accompanying Redistribution Notice' \
+            '-------------------------------------------------------------------------' \
+            'The Android package bundles standalone unmodified Stockfish executables compiled' \
+            'strictly out-of-process behind the UCI stdin/stdout boundary (ADR-0002).' \
+            'Upstream source repository & tag: https://github.com/official-stockfish/Stockfish/tree/sf_17.1' \
+            'Full license text is included in STOCKFISH_GPL3_COPYING.txt alongside this release.' \
+            > app/dist/android/STOCKFISH_SOURCE_OFFER.txt
           rm -rf /tmp/stockfish-src
       - uses: subosito/flutter-action@v2
         with:
