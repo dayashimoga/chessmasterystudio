@@ -348,5 +348,45 @@ void main() {
         });
       },
     );
+
+    test(
+      'Subphase 15.2.1 toOverrideMap/fromOverrideMap preserves texture and isHighContrast losslessly',
+      () {
+        final StudioBoardTheme custom = BoardThemeRegistry.byPreset(
+          BoardThemePreset.classic,
+        ).copyWith(
+          texture: BoardSurfaceTexture.woodGrain,
+          isHighContrast: true,
+          isColorblindSafe: true,
+          darkSquare: const Color(0xFF4E342E),
+        );
+
+        final Map<String, dynamic> encoded =
+            BoardThemeRegistry.toOverrideMap(custom);
+        expect(encoded['texture'], 'woodGrain');
+        expect(encoded['is_high_contrast'], isTrue);
+        expect(encoded['is_colorblind_safe'], isTrue);
+
+        final StudioBoardTheme restored =
+            BoardThemeRegistry.fromOverrideMap(encoded);
+        expect(restored.texture, BoardSurfaceTexture.woodGrain);
+        expect(restored.isHighContrast, isTrue);
+        expect(restored.isColorblindSafe, isTrue);
+        expect(restored.darkSquare, const Color(0xFF4E342E));
+
+        final StudioBoardTheme marbleCustom = BoardThemeRegistry.byPreset(
+          BoardThemePreset.minimal,
+        ).copyWith(
+          texture: BoardSurfaceTexture.marbleVein,
+          isHighContrast: false,
+        );
+        final StudioBoardTheme restoredMarble =
+            BoardThemeRegistry.fromOverrideMap(
+          BoardThemeRegistry.toOverrideMap(marbleCustom),
+        );
+        expect(restoredMarble.texture, BoardSurfaceTexture.marbleVein);
+        expect(restoredMarble.isHighContrast, isFalse);
+      },
+    );
   });
 }

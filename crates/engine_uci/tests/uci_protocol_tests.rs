@@ -727,3 +727,91 @@ fn cross_platform_discovery_sha256_verification_and_permission_helpers_work() {
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn stockfish_19_lite_wasm_uci_lines_parse_cleanly_across_handshake_and_multipv() {
+    let mut machine = UciStateMachine::new(EngineOptions {
+        threads: 1,
+        hash_mb: 16,
+        multi_pv: 2,
+        analyse_mode: true,
+        show_wdl: true,
+        limit_strength: false,
+        uci_elo: None,
+        skill_level: None,
+    });
+    let init = machine.begin_handshake(1, Some("stockfish-wasm-singlethread".to_owned()));
+    assert_eq!(init.outgoing_commands, vec!["uci".to_owned()]);
+
+    // Exact lines emitted by Stockfish 19 Lite WASM worker
+    for line in [
+        "Stockfish 19 Lite WASM by the Stockfish developers (see AUTHORS file)",
+        "id name Stockfish 19 Lite WASM",
+        "id author the Stockfish developers (see AUTHORS file)",
+        "option name Threads type spin default 1 min 1 max 1",
+        "option name Hash type spin default 16 min 1 max 33554432",
+        "option name MultiPV type spin default 1 min 1 max 256",
+        "option name UCI_ShowWDL type check default false",
+    ] {
+        let step = match machine.on_uci_line(line, 2) {
+            Ok(s) => s,
+            Err(e) => panic!("unexpected parse failure on '{line}': {e}"),
+        };
+        assert!(step.outgoing_commands.is_empty());
+    }
+
+    let uciok_step = match machine.on_uci_line("uciok", 3) {
+        Ok(s) => s,
+        Err(e) => panic!("uciok failed: {e}"),
+    };
+    assert!(uciok_step.outgoing_commands.contains(&"isready".to_owned()));
+
+    let _ = machine.on_uci_line("No such option: UCI_AnalyseMode", 4);
+    let _ = match machine.on_uci_line("readyok", 5) {
+        Ok(s) => s,
+        Err(e) => panic!("readyok failed: {e}"),
+    };
+    let st = machine.status_report();
+    assert_eq!(st.state, EngineState::Ready);
+    assert_eq!(st.engine_name.as_deref(), Some("Stockfish 19 Lite WASM"));
+    assert!(st.supports_wdl);
+
+    let _ = machine.request_search(
+        SearchRequest {
+            session_id: 1,
+            state_epoch: 0,
+            fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1".to_owned(),
+            multipv: 2,
+            limit: SearchLimit::Depth(6),
+            analyse_mode: true,
+        },
+        6,
+    );
+    let _ = machine.on_uci_line(
+        "info string Network replica 1: Local memory. Shared memory not supported by the OS.",
+        7,
+    );
+    let _ = machine.on_uci_line(
+        "info depth 6 seldepth 15 multipv 1 score cp 23 wdl 50 943 7 nodes 4236 nps 63223 hashfull 1 time 67 pv e2e4 e7e5",
+        8,
+    );
+    let _ = machine.on_uci_line(
+        "info depth 6 seldepth 13 multipv 2 score cp 20 wdl 40 950 10 nodes 4236 nps 63223 hashfull 1 time 67 pv d2d4 d7d5",
+        9,
+    );
+    let best_step = match machine.on_uci_line("bestmove e2e4 ponder e7e5", 10) {
+        Ok(s) => s,
+        Err(e) => panic!("bestmove failed: {e}"),
+    };
+    let eval = match best_step.evaluation {
+        Some(ev) => ev,
+        None => panic!("expected evaluation on bestmove"),
+    };
+    assert_eq!(eval.depth, 6);
+    assert_eq!(eval.best_move_uci.as_deref(), Some("e2e4"));
+    assert_eq!(eval.lines.len(), 2);
+    assert_eq!(
+        eval.lines[0].san_moves,
+        vec!["e4".to_owned(), "e5".to_owned()]
+    );
+}

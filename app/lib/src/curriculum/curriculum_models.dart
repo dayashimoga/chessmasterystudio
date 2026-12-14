@@ -1,4 +1,32 @@
+import 'package:flutter/foundation.dart' show immutable;
+
+import '../board/board_arrows.dart';
 import '../bridge/bridge_models.dart';
+
+/// Guided lesson or interactive exercise board snapshot, animated transition,
+/// legal move targets, arrows, and highlights.
+@immutable
+class LessonBoardPresentation {
+  const LessonBoardPresentation({
+    required this.snapshot,
+    this.transition,
+    this.arrows = const <BoardArrowSpec>[],
+    this.highlights = const <String>{},
+    this.legalMoves = const <LegalMoveDto>[],
+    this.onExerciseMove,
+  });
+
+  final BoardSnapshotDto snapshot;
+  final CommittedTransitionDto? transition;
+  final List<BoardArrowSpec> arrows;
+  final Set<String> highlights;
+  final List<LegalMoveDto> legalMoves;
+  final Future<void> Function(
+    String from,
+    String to, {
+    PieceKindDto? promotion,
+  })? onExerciseMove;
+}
 
 /// Guided arrow annotation produced by Rust `study_core`.
 class GuidedArrowDto {
@@ -594,4 +622,287 @@ class StudyAtlasDto {
   final ConceptDagReportDto conceptDag;
   final List<NotationSymbolEntryDto> notationSymbols;
   final List<EncyclopediaEntryDto> encyclopedia;
+}
+
+/// Six progressive Mastery Certification tiers (`Subphase 15.1.1`).
+enum MasteryTierDto {
+  beginner('beginner', 'Beginner'),
+  intermediate('intermediate', 'Intermediate'),
+  advanced('advanced', 'Advanced'),
+  expert('expert', 'Expert'),
+  master('master', 'Master'),
+  grandmaster('grandmaster', 'Grandmaster');
+
+  const MasteryTierDto(this.wireName, this.displayTitle);
+
+  final String wireName;
+  final String displayTitle;
+
+  static MasteryTierDto fromWire(String? raw) {
+    return switch (raw?.trim().toLowerCase()) {
+      'intermediate' => MasteryTierDto.intermediate,
+      'advanced' => MasteryTierDto.advanced,
+      'expert' => MasteryTierDto.expert,
+      'master' => MasteryTierDto.master,
+      'grandmaster' => MasteryTierDto.grandmaster,
+      'beginner' || null || '' => MasteryTierDto.beginner,
+      final other => throw FormatException('Unknown MasteryTier: $other'),
+    };
+  }
+}
+
+class CertificationExamItemRefDto {
+  const CertificationExamItemRefDto({
+    required this.moduleId,
+    required this.moduleTitle,
+    required this.curriculumTier,
+    required this.itemId,
+    required this.initialFen,
+    this.goal,
+  });
+
+  factory CertificationExamItemRefDto.fromJson(Map<String, dynamic> json) {
+    return CertificationExamItemRefDto(
+      moduleId: json['module_id'] as String,
+      moduleTitle: json['module_title'] as String,
+      curriculumTier: (json['curriculum_tier'] as num).toInt(),
+      itemId: json['item_id'] as String,
+      initialFen: json['initial_fen'] as String,
+      goal: json['goal'] as String?,
+    );
+  }
+
+  final String moduleId;
+  final String moduleTitle;
+  final int curriculumTier;
+  final String itemId;
+  final String initialFen;
+  final String? goal;
+}
+
+class MasteryCertificateDto {
+  const MasteryCertificateDto({
+    required this.certificateId,
+    required this.tier,
+    required this.tierTitle,
+    required this.learnerName,
+    required this.scorePct,
+    required this.passThresholdPct,
+    required this.itemsPassed,
+    required this.itemsTotal,
+    required this.curriculumCompletionPct,
+    required this.issuedAtEpochMs,
+    required this.verificationDigest,
+    required this.certificateSvg,
+    required this.certificateMarkdown,
+  });
+
+  factory MasteryCertificateDto.fromJson(Map<String, dynamic> json) {
+    return MasteryCertificateDto(
+      certificateId: json['certificate_id'] as String,
+      tier: MasteryTierDto.fromWire(json['tier'] as String?),
+      tierTitle: json['tier_title'] as String,
+      learnerName: json['learner_name'] as String,
+      scorePct: (json['score_pct'] as num).toInt(),
+      passThresholdPct: (json['pass_threshold_pct'] as num).toInt(),
+      itemsPassed: (json['items_passed'] as num).toInt(),
+      itemsTotal: (json['items_total'] as num).toInt(),
+      curriculumCompletionPct:
+          (json['curriculum_completion_pct'] as num).toInt(),
+      issuedAtEpochMs: (json['issued_at_epoch_ms'] as num).toInt(),
+      verificationDigest: json['verification_digest'] as String,
+      certificateSvg: json['certificate_svg'] as String,
+      certificateMarkdown: json['certificate_markdown'] as String,
+    );
+  }
+
+  final String certificateId;
+  final MasteryTierDto tier;
+  final String tierTitle;
+  final String learnerName;
+  final int scorePct;
+  final int passThresholdPct;
+  final int itemsPassed;
+  final int itemsTotal;
+  final int curriculumCompletionPct;
+  final int issuedAtEpochMs;
+  final String verificationDigest;
+  final String certificateSvg;
+  final String certificateMarkdown;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'certificate_id': certificateId,
+      'tier': tier.wireName,
+      'tier_title': tierTitle,
+      'learner_name': learnerName,
+      'score_pct': scorePct,
+      'pass_threshold_pct': passThresholdPct,
+      'items_passed': itemsPassed,
+      'items_total': itemsTotal,
+      'curriculum_completion_pct': curriculumCompletionPct,
+      'issued_at_epoch_ms': issuedAtEpochMs,
+      'verification_digest': verificationDigest,
+      'certificate_svg': certificateSvg,
+      'certificate_markdown': certificateMarkdown,
+    };
+  }
+}
+
+class CertificationTierSummaryDto {
+  const CertificationTierSummaryDto({
+    required this.tier,
+    required this.title,
+    required this.subtitle,
+    required this.curriculumTierRange,
+    required this.passThresholdPct,
+    required this.maxHintsAllowed,
+    required this.requiredModuleIds,
+    required this.completedModulesCount,
+    required this.totalModulesCount,
+    required this.curriculumProgressPct,
+    required this.certified,
+    required this.examItems,
+    this.bestScorePct,
+    this.certificate,
+  });
+
+  factory CertificationTierSummaryDto.fromJson(Map<String, dynamic> json) {
+    return CertificationTierSummaryDto(
+      tier: MasteryTierDto.fromWire(json['tier'] as String?),
+      title: json['title'] as String,
+      subtitle: json['subtitle'] as String,
+      curriculumTierRange: json['curriculum_tier_range'] as String,
+      passThresholdPct: (json['pass_threshold_pct'] as num).toInt(),
+      maxHintsAllowed: (json['max_hints_allowed'] as num).toInt(),
+      requiredModuleIds:
+          (json['required_module_ids'] as List<dynamic>).cast<String>(),
+      completedModulesCount: (json['completed_modules_count'] as num).toInt(),
+      totalModulesCount: (json['total_modules_count'] as num).toInt(),
+      curriculumProgressPct: (json['curriculum_progress_pct'] as num).toInt(),
+      certified: json['certified'] as bool,
+      bestScorePct: (json['best_score_pct'] as num?)?.toInt(),
+      examItems: (json['exam_items'] as List<dynamic>)
+          .map(
+            (dynamic e) => CertificationExamItemRefDto.fromJson(
+              e as Map<String, dynamic>,
+            ),
+          )
+          .toList(growable: false),
+      certificate: json['certificate'] == null
+          ? null
+          : MasteryCertificateDto.fromJson(
+              json['certificate'] as Map<String, dynamic>,
+            ),
+    );
+  }
+
+  final MasteryTierDto tier;
+  final String title;
+  final String subtitle;
+  final String curriculumTierRange;
+  final int passThresholdPct;
+  final int maxHintsAllowed;
+  final List<String> requiredModuleIds;
+  final int completedModulesCount;
+  final int totalModulesCount;
+  final int curriculumProgressPct;
+  final bool certified;
+  final int? bestScorePct;
+  final List<CertificationExamItemRefDto> examItems;
+  final MasteryCertificateDto? certificate;
+}
+
+class CertificationOverviewReportDto {
+  const CertificationOverviewReportDto({
+    required this.certifiedCount,
+    required this.totalTiers,
+    required this.completedModulesCount,
+    required this.totalModulesCount,
+    required this.tiers,
+  });
+
+  factory CertificationOverviewReportDto.fromJson(Map<String, dynamic> json) {
+    return CertificationOverviewReportDto(
+      certifiedCount: (json['certified_count'] as num).toInt(),
+      totalTiers: (json['total_tiers'] as num).toInt(),
+      completedModulesCount: (json['completed_modules_count'] as num).toInt(),
+      totalModulesCount: (json['total_modules_count'] as num).toInt(),
+      tiers: (json['tiers'] as List<dynamic>)
+          .map(
+            (dynamic e) => CertificationTierSummaryDto.fromJson(
+              e as Map<String, dynamic>,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final int certifiedCount;
+  final int totalTiers;
+  final int completedModulesCount;
+  final int totalModulesCount;
+  final List<CertificationTierSummaryDto> tiers;
+}
+
+class CertificationItemAttemptDto {
+  const CertificationItemAttemptDto({
+    required this.moduleId,
+    required this.attempt,
+  });
+
+  final String moduleId;
+  final ItemAttemptSummaryDto attempt;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'module_id': moduleId,
+      'attempt': attempt.toJson(),
+    };
+  }
+}
+
+class CertificationExamOutcomeDto {
+  const CertificationExamOutcomeDto({
+    required this.tier,
+    required this.passed,
+    required this.scorePct,
+    required this.passThresholdPct,
+    required this.itemsPassed,
+    required this.itemsTotal,
+    required this.totalHintsUsed,
+    required this.maxHintsAllowed,
+    required this.summary,
+    this.certificate,
+  });
+
+  factory CertificationExamOutcomeDto.fromJson(Map<String, dynamic> json) {
+    return CertificationExamOutcomeDto(
+      tier: MasteryTierDto.fromWire(json['tier'] as String?),
+      passed: json['passed'] as bool,
+      scorePct: (json['score_pct'] as num).toInt(),
+      passThresholdPct: (json['pass_threshold_pct'] as num).toInt(),
+      itemsPassed: (json['items_passed'] as num).toInt(),
+      itemsTotal: (json['items_total'] as num).toInt(),
+      totalHintsUsed: (json['total_hints_used'] as num).toInt(),
+      maxHintsAllowed: (json['max_hints_allowed'] as num).toInt(),
+      summary: json['summary'] as String,
+      certificate: json['certificate'] == null
+          ? null
+          : MasteryCertificateDto.fromJson(
+              json['certificate'] as Map<String, dynamic>,
+            ),
+    );
+  }
+
+  final MasteryTierDto tier;
+  final bool passed;
+  final int scorePct;
+  final int passThresholdPct;
+  final int itemsPassed;
+  final int itemsTotal;
+  final int totalHintsUsed;
+  final int maxHintsAllowed;
+  final String summary;
+  final MasteryCertificateDto? certificate;
 }

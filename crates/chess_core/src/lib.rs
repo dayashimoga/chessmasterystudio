@@ -44,7 +44,7 @@ pub use types::{
 
 /// Returns the crate contract version for workspace smoke verification.
 pub fn core_contract_version() -> &'static str {
-    "0.1.0-stage1.5"
+    "0.2.0-stage17"
 }
 
 #[cfg(test)]

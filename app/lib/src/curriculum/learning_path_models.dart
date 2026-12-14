@@ -123,35 +123,219 @@ enum AcademyStage {
     return AcademyStage.grandmaster;
   }
 
-  static AcademyStage forTopicTag(String? motif) {
-    final String lower = (motif ?? '').toLowerCase();
-    if (lower.contains('endgame') ||
-        lower.contains('rook') ||
-        lower.contains('fortress') ||
-        lower.contains('zugzwang')) {
-      return AcademyStage.grandmaster;
+  static AcademyStage forTopicTag(String? motif) =>
+      resolveForMotif(motif).stage;
+
+  /// Maps tactical motifs, structural alerts, and Mistake DNA axes deterministically
+  /// to the best matching built-in curriculum `moduleId` (`Subphase 14.2.2`).
+  static LessonRecommendationTarget resolveForMotif(String? motif) {
+    final String trimmed = (motif ?? '').trim();
+    final String lower = trimmed.toLowerCase();
+    final String key = trimmed.isEmpty ? 'opening' : trimmed;
+
+    if (lower.contains('rook') ||
+        lower.contains('lucena') ||
+        lower.contains('philidor')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't9_rook_endgames_01',
+        shortLessonTitle: 'Complex Rook Endgames',
+        stage: AcademyStage.grandmaster,
+      );
     }
-    if (lower.contains('prophylaxis') ||
-        lower.contains('outpost') ||
-        lower.contains('pawn_break') ||
-        lower.contains('imbalance')) {
-      return AcademyStage.master;
+    if (lower.contains('defense') ||
+        lower.contains('stalemate') ||
+        lower.contains('perpetual') ||
+        lower.contains('fortress')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't9_defensive_resources_01',
+        shortLessonTitle: 'Defensive Resources',
+        stage: AcademyStage.grandmaster,
+      );
+    }
+    if (lower.contains('opposition')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't6_opposition_endgames_01',
+        shortLessonTitle: 'King Opposition',
+        stage: AcademyStage.club,
+      );
+    }
+    if (lower.contains('zugzwang') || lower.contains('endgame')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't6_endgames_01',
+        shortLessonTitle: 'Endgame Conversion',
+        stage: AcademyStage.club,
+      );
+    }
+    if (lower.contains('prophylaxis')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't8_prophylaxis_01',
+        shortLessonTitle: 'GM Prophylaxis',
+        stage: AcademyStage.master,
+      );
+    }
+    if (lower.contains('outpost') || lower.contains('weak_square')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't8_weak_squares_outposts_01',
+        shortLessonTitle: 'Weak Squares & Outposts',
+        stage: AcademyStage.master,
+      );
+    }
+    if (lower.contains('imbalance')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't8_imbalances_01',
+        shortLessonTitle: 'Positional Imbalances',
+        stage: AcademyStage.master,
+      );
+    }
+    if (lower.contains('pawn_break')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't7_pawn_break_trainer_01',
+        shortLessonTitle: 'Advanced Pawn Breaks',
+        stage: AcademyStage.master,
+      );
+    }
+    if (lower.contains('structure') ||
+        lower.contains('isolated') ||
+        lower.contains('backward') ||
+        lower.contains('passed')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't6_pawn_structures_01',
+        shortLessonTitle: 'Pawn Structures',
+        stage: AcademyStage.club,
+      );
+    }
+    if (lower.contains('coord') || lower.contains('battery')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't6_piece_coordination_01',
+        shortLessonTitle: 'Piece Coordination',
+        stage: AcademyStage.club,
+      );
     }
     if (lower.contains('calc') ||
-        lower.contains('structure') ||
-        lower.contains('coord')) {
-      return AcademyStage.club;
+        lower.contains('blunder') ||
+        lower.contains('mistake') ||
+        lower.contains('inaccuracy')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't5_calculation_scan_01',
+        shortLessonTitle: 'CCT Calculation Scan',
+        stage: AcademyStage.club,
+      );
     }
-    if (lower.contains('pin') ||
-        lower.contains('fork') ||
+    if (lower.contains('pin')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't4_pins_01',
+        shortLessonTitle: 'Absolute & Relative Pins',
+        stage: AcademyStage.improver,
+      );
+    }
+    if (lower.contains('fork') ||
         lower.contains('skewer') ||
-        lower.contains('trap') ||
-        lower.contains('repertoire') ||
-        lower.contains('opening')) {
-      return AcademyStage.improver;
+        lower.contains('double_attack')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't4_forks_and_skewers_01',
+        shortLessonTitle: 'Forks & Skewers',
+        stage: AcademyStage.improver,
+      );
     }
-    return AcademyStage.beginner;
+    if (lower.contains('discovered') || lower.contains('deflection')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't4_discovered_and_deflection_01',
+        shortLessonTitle: 'Discovered Attacks',
+        stage: AcademyStage.improver,
+      );
+    }
+    if (lower.contains('tactic') ||
+        lower.contains('hanging') ||
+        lower.contains('sacrifice')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't4_tactical_patterns_01',
+        shortLessonTitle: 'Tactical Patterns',
+        stage: AcademyStage.improver,
+      );
+    }
+    if (lower.contains('trap')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't3_opening_traps_01',
+        shortLessonTitle: 'Opening Traps',
+        stage: AcademyStage.improver,
+      );
+    }
+    if (lower.contains('repertoire') ||
+        lower.contains('opening') ||
+        lower.contains('center') ||
+        lower.contains('development')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't3_opening_principles_01',
+        shortLessonTitle: 'Opening Principles',
+        stage: AcademyStage.improver,
+      );
+    }
+    if (lower.contains('checkmate') || lower.contains('mate')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't2_checkmates_01',
+        shortLessonTitle: 'Core Checkmates',
+        stage: AcademyStage.beginner,
+      );
+    }
+    if (lower.contains('check') ||
+        lower.contains('king_safety') ||
+        lower.contains('king') ||
+        lower.contains('safety')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't2_check_and_defense_01',
+        shortLessonTitle: 'Check & King Defense',
+        stage: AcademyStage.beginner,
+      );
+    }
+    if (lower.contains('pawn')) {
+      return LessonRecommendationTarget(
+        motifKey: key,
+        moduleId: 't1_pawns_and_captures_01',
+        shortLessonTitle: 'Pawns & Captures',
+        stage: AcademyStage.beginner,
+      );
+    }
+    return LessonRecommendationTarget(
+      motifKey: key,
+      moduleId: 't1_movement_01',
+      shortLessonTitle: 'Center & Development',
+      stage: AcademyStage.beginner,
+    );
   }
+}
+
+/// Exact Academy lesson target mapped from a Coach finding or Mistake DNA weakness (`Subphase 14.2.2`).
+class LessonRecommendationTarget {
+  const LessonRecommendationTarget({
+    required this.motifKey,
+    required this.moduleId,
+    required this.shortLessonTitle,
+    required this.stage,
+  });
+
+  final String motifKey;
+  final String moduleId;
+  final String shortLessonTitle;
+  final AcademyStage stage;
 }
 
 /// Curated FIDE-valid simulation scenario playable against Computer/Stockfish.

@@ -393,7 +393,7 @@ class _EngineManagerPanelState extends State<EngineManagerPanel> {
                 isDense: true,
                 border: const OutlineInputBorder(),
                 hintText: kIsWeb
-                    ? 'e.g. stockfish/stockfish-17.js'
+                    ? 'Auto-detects Stockfish 19 WASM (blank = zero-config)'
                     : 'Auto-discovers nativeLibraryDir / PATH if blank',
                 hintStyle: TextStyle(
                   color: theme.panelText.withValues(alpha: 0.5),

@@ -11,24 +11,27 @@ use serde::{Deserialize, Serialize};
 use study_core::{
     add_repertoire_move, analyze_mistake_dna_profile, analyze_opponent_pgn_dossier,
     build_builtin_study_atlas, build_builtin_visualization_labs, build_post_game_review,
-    build_repertoire_from_pgn, build_video_render_plan, builtin_curriculum_modules,
-    builtin_opening_repertoires, check_knight_hop, compile_curriculum_module_json,
-    evaluate_checkpoint, evaluate_repertoire_drill_move, export_verified_sync_bundle,
-    grade_memory_reconstruction, inspect_endgame_tablebase_offline,
+    build_repertoire_from_pgn, build_timed_tactical_ladder, build_video_render_plan,
+    builtin_curriculum_modules, builtin_opening_repertoires, check_knight_hop,
+    compile_curriculum_module_json, evaluate_certification_exam, evaluate_checkpoint,
+    evaluate_repertoire_drill_move, evaluate_timed_tactical_run, export_verified_sync_bundle,
+    get_certification_overview, grade_memory_reconstruction, inspect_endgame_tablebase_offline,
     parse_verified_syzygy_tablebase_response, rank_adaptive_review_queue, sample_opponent_prep_pgn,
     schedule_fsrs_review, search_master_games_filtered, validate_study_note,
     verify_and_merge_sync_bundles, verify_deep_calculation_tree, AdaptiveQueueItem,
-    CalculationBranchInput, CheckpointEvaluation, CheckpointSpec, CompiledCurriculumItem,
+    CalculationBranchInput, CertificationExamOutcome, CertificationExamRequest,
+    CertificationOverviewReport, CheckpointEvaluation, CheckpointSpec, CompiledCurriculumItem,
     CompiledCurriculumModule, CompiledDemoStep, ConceptDagReport, CurriculumError,
     DeepCalculationReport, EncyclopediaCategory, EncyclopediaEntry, EndgameTablebaseReport,
     ExerciseMoveResult, ExerciseOutcomeKind, ExerciseSession, ExerciseStateReport, FsrsCardState,
     FsrsParameters, FsrsRating, FsrsReviewOutcome, GuidedArrowSpec, HintSpec, ItemAttemptSummary,
-    ItemKind, KnightHopCheckResult, MasterGameEntry, MasterGameEra, MemoryGradeReport,
-    MemoryPiecePlacement, MistakeDnaProfile, NotationSymbolEntry, OpeningRepertoire,
-    OpponentPgnDossier, PostGameReviewReport, RepertoireDrillStepResult, RepertoireSide,
-    ReviewPlyEvalInput, StudioSyncBundle, StudioSyncPayload, StudyAtlas, StudyNotebookNote,
-    StudyTelemetryEvent, SyncMergeReport, VideoAspectPreset, VideoRenderPlan, VideoRenderRequest,
-    VideoResolutionPreset, VisualizationLabsBundle,
+    ItemKind, KnightHopCheckResult, MasterGameEntry, MasterGameEra, MasteryCertificate,
+    MemoryGradeReport, MemoryPiecePlacement, MistakeDnaProfile, NotationSymbolEntry,
+    OpeningRepertoire, OpponentPgnDossier, PostGameReviewReport, RepertoireDrillStepResult,
+    RepertoireSide, ReviewPlyEvalInput, StudioSyncBundle, StudioSyncPayload, StudyAtlas,
+    StudyNotebookNote, StudyTelemetryEvent, SyncMergeReport, TacticalLadderPuzzle,
+    TimedTacticalRunRequest, TimedTacticalRunSummary, VideoAspectPreset, VideoRenderPlan,
+    VideoRenderRequest, VideoResolutionPreset, VisualizationLabsBundle,
 };
 
 use crate::dto::{
@@ -341,7 +344,7 @@ impl ExerciseStateDto {
             kind: rep.kind,
             goal: rep.goal.clone(),
             snapshot: BoardSnapshotDto::from(&rep.snapshot),
-            legal_moves: rep.legal_moves.iter().map(LegalMoveDto::from).collect(),
+            legal_moves: LegalMoveDto::vec_from_fen(&rep.snapshot.fen, &rep.legal_moves),
             hints_revealed: rep.hints_revealed.iter().map(HintSpecDto::from).collect(),
             total_hints_available: rep.total_hints_available,
             max_hints_allowed: rep.max_hints_allowed,
@@ -1491,4 +1494,99 @@ pub fn handle_build_video_render_plan(payload_json: &str) -> String {
         source_attribution: plan.source_attribution,
         frames: dto_frames,
     }))
+}
+
+/// Request payload for `handle_get_certification_overview`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CertificationOverviewRequestDto {
+    /// Completed built-in curriculum module IDs tracked by the learner.
+    #[serde(default)]
+    pub completed_module_ids: Vec<String>,
+    /// Already-earned mastery certificates persisted in SQLite/Web storage.
+    #[serde(default)]
+    pub earned_certificates: Vec<MasteryCertificate>,
+}
+
+/// Returns the 6-tier Mastery Certification progress overview (`Subphase 15.1.1`).
+pub fn handle_get_certification_overview(payload_json: &str) -> String {
+    let req: CertificationOverviewRequestDto = if payload_json.trim().is_empty() {
+        CertificationOverviewRequestDto {
+            completed_module_ids: Vec::new(),
+            earned_certificates: Vec::new(),
+        }
+    } else {
+        match serde_json::from_str(payload_json.trim()) {
+            Ok(v) => v,
+            Err(e) => {
+                return serialize_curriculum_envelope(
+                    BridgeEnvelope::<CertificationOverviewReport>::err(BridgeErrorDto::bridge(
+                        "InvalidPayload",
+                        format!("bad CertificationOverviewRequest: {e}"),
+                    )),
+                );
+            }
+        }
+    };
+    match get_certification_overview(&req.completed_module_ids, &req.earned_certificates) {
+        Ok(report) => serialize_curriculum_envelope(BridgeEnvelope::success(report)),
+        Err(msg) => {
+            serialize_curriculum_envelope(BridgeEnvelope::<CertificationOverviewReport>::err(
+                BridgeErrorDto::bridge("CertificationOverviewError", msg),
+            ))
+        }
+    }
+}
+
+/// Grades a Mastery Certification assessment in Rust and returns a signed SVG/Markdown certificate if passed (`Subphase 15.1.1`).
+pub fn handle_evaluate_certification_exam(payload_json: &str) -> String {
+    let req: CertificationExamRequest = match serde_json::from_str(payload_json.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            return serialize_curriculum_envelope(BridgeEnvelope::<CertificationExamOutcome>::err(
+                BridgeErrorDto::bridge(
+                    "InvalidPayload",
+                    format!("bad CertificationExamRequest: {e}"),
+                ),
+            ));
+        }
+    };
+    match evaluate_certification_exam(&req) {
+        Ok(outcome) => serialize_curriculum_envelope(BridgeEnvelope::success(outcome)),
+        Err(msg) => serialize_curriculum_envelope(BridgeEnvelope::<CertificationExamOutcome>::err(
+            BridgeErrorDto::bridge("CertificationExamError", msg),
+        )),
+    }
+}
+
+/// Returns the difficulty-ordered Timed Tactical puzzle ladder compiled from built-in curriculum (`Subphase 15.1.2`).
+pub fn handle_get_timed_tactical_ladder() -> String {
+    match build_timed_tactical_ladder() {
+        Ok(ladder) => serialize_curriculum_envelope(BridgeEnvelope::success(ladder)),
+        Err(msg) => {
+            serialize_curriculum_envelope(BridgeEnvelope::<Vec<TacticalLadderPuzzle>>::err(
+                BridgeErrorDto::bridge("TimedTacticsError", msg),
+            ))
+        }
+    }
+}
+
+/// Ingests a finished Puzzle Rush or Survival run directly into FSRS v4.5 cards, telemetry & Mistake DNA (`Subphase 15.1.2`).
+pub fn handle_complete_timed_tactical_run(payload_json: &str) -> String {
+    let req: TimedTacticalRunRequest = match serde_json::from_str(payload_json.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            return serialize_curriculum_envelope(BridgeEnvelope::<TimedTacticalRunSummary>::err(
+                BridgeErrorDto::bridge(
+                    "InvalidPayload",
+                    format!("bad TimedTacticalRunRequest: {e}"),
+                ),
+            ));
+        }
+    };
+    match evaluate_timed_tactical_run(&req) {
+        Ok(summary) => serialize_curriculum_envelope(BridgeEnvelope::success(summary)),
+        Err(msg) => serialize_curriculum_envelope(BridgeEnvelope::<TimedTacticalRunSummary>::err(
+            BridgeErrorDto::bridge("TimedTacticsError", msg),
+        )),
+    }
 }

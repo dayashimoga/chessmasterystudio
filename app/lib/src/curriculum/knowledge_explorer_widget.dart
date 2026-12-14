@@ -4,7 +4,6 @@ import '../board/board_arrows.dart';
 import '../board/board_theme.dart';
 import '../bridge/bridge_models.dart';
 import 'curriculum_models.dart';
-import 'lesson_player_widget.dart';
 
 /// Interactive Visual Notation Explorer widget driven by Rust `StudyAtlasDto`.
 class NotationExplorerView extends StatefulWidget {

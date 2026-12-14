@@ -113,7 +113,7 @@ impl SparringTier {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SparringStyle {
+pub(crate) enum SparringStyle {
     Balanced,
     Aggressive,
     Solid,
@@ -287,7 +287,13 @@ fn negamax(
     best
 }
 
-fn quiescence(board: &BoardState, q_depth: u8, mut alpha: i32, beta: i32, nodes: &mut u32) -> i32 {
+pub(crate) fn quiescence(
+    board: &BoardState,
+    q_depth: u8,
+    mut alpha: i32,
+    beta: i32,
+    nodes: &mut u32,
+) -> i32 {
     let stand_pat = evaluate_stm_cp(board);
     if q_depth == 0 || *nodes >= MAX_SEARCH_NODES {
         return stand_pat;
@@ -362,7 +368,7 @@ fn order_moves(board: &BoardState, moves: &mut [LegalMove], style: SparringStyle
     });
 }
 
-fn move_style_bonus(
+pub(crate) fn move_style_bonus(
     before: &BoardState,
     after: &BoardState,
     mv: LegalMove,
@@ -483,7 +489,7 @@ fn evaluate_white_cp(board: &BoardState) -> i32 {
     score
 }
 
-const fn piece_value_cp(kind: PieceKind) -> i32 {
+pub(crate) const fn piece_value_cp(kind: PieceKind) -> i32 {
     match kind {
         PieceKind::Pawn => 100,
         PieceKind::Knight => 315,
@@ -494,7 +500,7 @@ const fn piece_value_cp(kind: PieceKind) -> i32 {
     }
 }
 
-fn count_non_pawn_material(board: &BoardState) -> i32 {
+pub(crate) fn count_non_pawn_material(board: &BoardState) -> i32 {
     let mut total = 0;
     for color in [Color::White, Color::Black] {
         total += (board.pieces(color, PieceKind::Knight).count() as i32) * 315;
@@ -547,11 +553,11 @@ fn positional_bonus_cp(kind: PieceKind, color: Color, sq: Square, endgame: bool)
     }
 }
 
-const fn is_center_square(sq: Square) -> bool {
+pub(crate) const fn is_center_square(sq: Square) -> bool {
     matches!(sq.file(), 3 | 4) && matches!(sq.rank(), 3 | 4)
 }
 
-const fn is_extended_center(sq: Square) -> bool {
+pub(crate) const fn is_extended_center(sq: Square) -> bool {
     matches!(sq.file(), 2..=5) && matches!(sq.rank(), 2..=5)
 }
 

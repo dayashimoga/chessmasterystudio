@@ -78,12 +78,13 @@ pub fn handle_create_session(fen: Option<&str>) -> String {
             return err_json::<SessionCreatedDto>("MutexPoisoned", "session registry poisoned")
         }
     };
+    let board = sess.board().clone();
     guard.insert(id, sess);
 
     serialize_envelope(BridgeEnvelope::success(SessionCreatedDto {
         session_id: id,
         snapshot: BoardSnapshotDto::from(&snapshot),
-        legal_moves: legal.iter().map(LegalMoveDto::from).collect(),
+        legal_moves: LegalMoveDto::vec_from_board(&board, &legal),
     }))
 }
 
@@ -139,7 +140,7 @@ pub fn handle_legal_moves(session_id: u64) -> String {
     };
     match sess.legal_moves() {
         Ok(moves) => {
-            let dtos: Vec<LegalMoveDto> = moves.iter().map(LegalMoveDto::from).collect();
+            let dtos = LegalMoveDto::vec_from_board(sess.board(), &moves);
             serialize_envelope(BridgeEnvelope::success(dtos))
         }
         Err(e) => serialize_envelope(BridgeEnvelope::<Vec<LegalMoveDto>>::err(
@@ -433,6 +434,7 @@ pub fn handle_parse_pgn(pgn: &str) -> String {
             return err_json::<PgnSessionCreatedDto>("MutexPoisoned", "session registry poisoned");
         }
     };
+    let board = parsed.session.board().clone();
     guard.insert(id, parsed.session);
 
     serialize_envelope(BridgeEnvelope::success(PgnSessionCreatedDto {
@@ -441,7 +443,7 @@ pub fn handle_parse_pgn(pgn: &str) -> String {
         headers: parsed.headers,
         mainline_san,
         snapshot: BoardSnapshotDto::from(&snapshot),
-        legal_moves: legal.iter().map(LegalMoveDto::from).collect(),
+        legal_moves: LegalMoveDto::vec_from_board(&board, &legal),
     }))
 }
 
@@ -524,7 +526,7 @@ fn serialize_session_tree(sess: &GameSession) -> String {
 
     serialize_envelope(BridgeEnvelope::success(SessionTreeSnapshotDto {
         snapshot: BoardSnapshotDto::from(&snapshot),
-        legal_moves: legal.iter().map(LegalMoveDto::from).collect(),
+        legal_moves: LegalMoveDto::vec_from_board(sess.board(), &legal),
         tree,
     }))
 }

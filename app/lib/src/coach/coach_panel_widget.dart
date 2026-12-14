@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -46,7 +48,7 @@ class CoachPanelWidget extends StatefulWidget {
   final ValueChanged<List<BoardArrowSpec>>? onArrowsChanged;
   final String? recommendedWeakMotif;
   final int dueAdaptiveCount;
-  final VoidCallback? onOpenRecommendedLesson;
+  final ValueChanged<String>? onOpenRecommendedLesson;
   final VoidCallback? onOpenRecommendedDrills;
   final ValueChanged<String>? onOpenRecommendedGmGame;
   final void Function(String fen, String title)? onLaunchSimulation;
@@ -72,6 +74,7 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
   ];
 
   String _focus = 'overview';
+  CoachPersonaDto _persona = CoachPersonaDto.beginner;
   bool _gmMode = false;
   bool _loading = false;
   String? _error;
@@ -79,8 +82,14 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
   String? _explainedFen;
   int _requestToken = 0;
 
-  // Candidate-Move Reasoning & Mistake Diagnosis state (Subphase 7.2)
+  // Candidate-Move Reasoning & Mistake Diagnosis state (Subphases 7.2 & 13.2.1)
   String? _selectedCandidateUci;
+  bool _userPickedCandidateOnFen = false;
+  List<RankedCandidateMoveDto> _rankedCandidates =
+      const <RankedCandidateMoveDto>[];
+  String? _rankedFen;
+  String _rankedPvSignature = '';
+  int _rankToken = 0;
   bool _diagnosingMove = false;
   String? _diagnosisError;
   CandidateMoveDiagnosisDto? _candidateDiagnosis;
@@ -89,6 +98,7 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
 
   // Optional BYO / Local LLM configuration state (strictly opt-in & in-memory)
   bool _showLlmConfig = false;
+  final GlobalKey _llmConfigCardKey = GlobalKey();
   LlmEndpointConfig _llmConfig = const LlmEndpointConfig();
   String? _llmConfigError;
   late final TextEditingController _llmUrlController;
@@ -99,10 +109,12 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
   void initState() {
     super.initState();
     widget.registry.addListener(_onRegistryChanged);
+    widget.engineController.addListener(_onEngineChanged);
     _llmUrlController = TextEditingController(text: _llmConfig.endpointUrl);
     _llmModelController = TextEditingController(text: _llmConfig.model);
     _llmKeyController = TextEditingController(text: _llmConfig.apiKey);
     _syncSelectedCandidateMove();
+    unawaited(_refreshRankedCandidates());
   }
 
   @override
@@ -112,35 +124,186 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
       oldWidget.registry.removeListener(_onRegistryChanged);
       widget.registry.addListener(_onRegistryChanged);
     }
+    if (oldWidget.engineController != widget.engineController) {
+      oldWidget.engineController.removeListener(_onEngineChanged);
+      widget.engineController.addListener(_onEngineChanged);
+    }
+    final bool fenChanged = oldWidget.snapshot?.fen != widget.snapshot?.fen;
+    if (fenChanged) {
+      _userPickedCandidateOnFen = false;
+    }
     if (widget.snapshot?.fen != _explainedFen && !_loading) {
       _error = null;
     }
     if (widget.snapshot?.fen != _diagnosedFen && !_diagnosingMove) {
       _diagnosisError = null;
     }
-    if (!listEquals(oldWidget.legalMoves, widget.legalMoves)) {
+    if (fenChanged ||
+        oldWidget.snapshot?.epoch != widget.snapshot?.epoch ||
+        !listEquals(oldWidget.legalMoves, widget.legalMoves)) {
       _syncSelectedCandidateMove();
+      unawaited(_refreshRankedCandidates());
     }
   }
 
   @override
   void dispose() {
     widget.registry.removeListener(_onRegistryChanged);
+    widget.engineController.removeListener(_onEngineChanged);
     _llmUrlController.dispose();
     _llmModelController.dispose();
     _llmKeyController.dispose();
     super.dispose();
   }
 
+  String _currentPvSignature() {
+    final BoardSnapshotDto? snap = widget.snapshot;
+    if (snap == null) return '';
+    final List<GroundedPvSummaryDto> pvLines = extractGenuinePvLines(
+      widget.engineController,
+      stateEpoch: snap.epoch,
+    );
+    return pvLines
+        .map((GroundedPvSummaryDto line) =>
+            line.pvMoves.isNotEmpty ? line.pvMoves.first : '')
+        .where((String s) => s.isNotEmpty)
+        .join(',');
+  }
+
+  void _onEngineChanged() {
+    if (!mounted) return;
+    final String sig = _currentPvSignature();
+    if (sig != _rankedPvSignature) {
+      unawaited(_refreshRankedCandidates());
+    }
+  }
+
+  Future<void> _refreshRankedCandidates() async {
+    final BoardSnapshotDto? snap = widget.snapshot;
+    if (snap == null || widget.legalMoves.isEmpty) {
+      if (mounted && (_rankedCandidates.isNotEmpty || _rankedFen != null)) {
+        setState(() {
+          _rankedCandidates = const <RankedCandidateMoveDto>[];
+          _rankedFen = snap?.fen;
+          _rankedPvSignature = '';
+        });
+      }
+      return;
+    }
+    final List<String> pvMoves = extractGenuinePvLines(
+      widget.engineController,
+      stateEpoch: snap.epoch,
+    )
+        .map((GroundedPvSummaryDto line) =>
+            line.pvMoves.isNotEmpty ? line.pvMoves.first : '')
+        .where((String s) => s.isNotEmpty)
+        .toList(growable: false);
+    final String pvSig = pvMoves.join(',');
+    if (_rankedFen == snap.fen &&
+        _rankedPvSignature == pvSig &&
+        _rankedCandidates.length == widget.legalMoves.length) {
+      return;
+    }
+    final int token = ++_rankToken;
+    try {
+      final List<RankedCandidateMoveDto> ranked =
+          await widget.bridge.rankCandidateMoves(
+        fen: snap.fen,
+        enginePvMoves: pvMoves,
+      );
+      if (!mounted || token != _rankToken || widget.snapshot?.fen != snap.fen) {
+        return;
+      }
+      setState(() {
+        _rankedCandidates = ranked;
+        _rankedFen = snap.fen;
+        _rankedPvSignature = pvSig;
+        if (!_userPickedCandidateOnFen && ranked.isNotEmpty) {
+          _selectedCandidateUci = ranked.first.uci;
+        } else {
+          _syncSelectedCandidateMove();
+        }
+      });
+    } catch (_) {
+      // Keep canonical-SAN fallback ordering if bridge ranking throws.
+    }
+  }
+
+  List<RankedCandidateMoveDto> _effectiveRankedCandidates() {
+    final String? fen = widget.snapshot?.fen;
+    if (fen != null &&
+        _rankedFen == fen &&
+        _rankedCandidates.isNotEmpty &&
+        _rankedCandidates.length == widget.legalMoves.length) {
+      return _rankedCandidates;
+    }
+    return _fallbackOrderedCandidates();
+  }
+
+  List<RankedCandidateMoveDto> _fallbackOrderedCandidates() {
+    if (widget.legalMoves.isEmpty) return const <RankedCandidateMoveDto>[];
+    final List<LegalMoveDto> sorted = List<LegalMoveDto>.of(widget.legalMoves)
+      ..sort(
+        (LegalMoveDto a, LegalMoveDto b) =>
+            _fallbackMovePriority(b).compareTo(_fallbackMovePriority(a)),
+      );
+    return sorted
+        .map(
+          (LegalMoveDto m) => RankedCandidateMoveDto(
+            from: m.from,
+            to: m.to,
+            uci: m.uci,
+            san: m.displaySan,
+            promotion: m.promotion,
+            isCapture: m.isCapture,
+            isCastle: m.isCastle,
+            priorityScore: _fallbackMovePriority(m),
+            tag: m.isCapture
+                ? 'Capture'
+                : (m.isCastle ? 'Castling' : 'Legal'),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  int _fallbackMovePriority(LegalMoveDto m) {
+    int score = 0;
+    if (m.promotion != null) score += 800;
+    if (m.isCapture) score += 400;
+    if (m.isCastle) score += 250;
+    final String san = m.displaySan;
+    if (san.endsWith('#')) score += 2000;
+    if (san.endsWith('+')) score += 180;
+    if (m.to == 'e4' || m.to == 'd4' || m.to == 'e5' || m.to == 'd5') {
+      score += 120;
+    } else if (m.to.startsWith('c') ||
+        m.to.startsWith('d') ||
+        m.to.startsWith('e') ||
+        m.to.startsWith('f')) {
+      score += 45;
+    }
+    if (m.piece == PieceKindDto.knight || m.piece == PieceKindDto.bishop) {
+      score += 35;
+    }
+    if ((m.from.startsWith('a') || m.from.startsWith('h')) &&
+        m.piece == PieceKindDto.pawn &&
+        !m.isCapture) {
+      score -= 30;
+    }
+    return score;
+  }
+
   void _syncSelectedCandidateMove() {
-    if (widget.legalMoves.isEmpty) {
+    final List<RankedCandidateMoveDto> ordered = _effectiveRankedCandidates();
+    if (ordered.isEmpty) {
       _selectedCandidateUci = null;
       return;
     }
-    final bool exists = widget.legalMoves
-        .any((LegalMoveDto m) => m.uci == _selectedCandidateUci);
-    if (!exists) {
-      _selectedCandidateUci = widget.legalMoves.first.uci;
+    final bool exists = ordered.any(
+      (RankedCandidateMoveDto m) => m.uci == _selectedCandidateUci,
+    );
+    if (!exists || !_userPickedCandidateOnFen) {
+      _selectedCandidateUci = ordered.first.uci;
     }
   }
 
@@ -150,13 +313,18 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
     }
   }
 
-  Future<void> _runExplain({String? overrideFocus}) async {
+  Future<void> _runExplain({
+    String? overrideFocus,
+    CoachPersonaDto? overridePersona,
+  }) async {
     final BoardSnapshotDto? snap = widget.snapshot;
     if (snap == null) return;
     final String focus = overrideFocus ?? _focus;
+    final CoachPersonaDto persona = overridePersona ?? _persona;
     final int token = ++_requestToken;
     setState(() {
       _focus = focus;
+      _persona = persona;
       _loading = true;
       _error = null;
     });
@@ -174,6 +342,7 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
         engineName: engineName,
         pvLines: pvLines,
         focusQuestion: focus,
+        persona: persona,
       );
       if (!mounted || token != _requestToken) return;
       setState(() {
@@ -181,6 +350,10 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
         _explanation = res;
         _explainedFen = snap.fen;
       });
+      final List<BoardArrowSpec> arrows = res.visualArrows
+          .map((CoachVisualArrowDto a) => a.toBoardArrowSpec())
+          .toList(growable: false);
+      widget.onArrowsChanged?.call(arrows);
     } catch (e) {
       if (!mounted || token != _requestToken) return;
       setState(() {
@@ -266,27 +439,37 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
     ]);
   }
 
-  List<LegalMoveDto> _topQuickCandidates() {
-    if (widget.legalMoves.isEmpty) return const <LegalMoveDto>[];
-    final List<LegalMoveDto> prioritized = <LegalMoveDto>[];
-    for (final LegalMoveDto m in widget.legalMoves) {
-      if (m.isCapture) prioritized.add(m);
-    }
-    for (final LegalMoveDto m in widget.legalMoves) {
-      if (!m.isCapture) prioritized.add(m);
-    }
-    return prioritized.take(4).toList(growable: false);
+  List<RankedCandidateMoveDto> _topQuickCandidates() {
+    final List<RankedCandidateMoveDto> ranked = _effectiveRankedCandidates();
+    if (ranked.isEmpty) return const <RankedCandidateMoveDto>[];
+    return ranked.take(4).toList(growable: false);
   }
 
   String _resolveRecommendedMotif(CoachExplanationDto? explanation) {
-    final String joined =
+    final String tacticalText =
         explanation?.tacticalAlerts.join(' ').toLowerCase() ?? '';
-    if (joined.contains('pin')) return 'pin';
-    if (joined.contains('fork')) return 'fork';
-    if (joined.contains('check')) return 'tactics';
-    if ((widget.recommendedWeakMotif ?? '').trim().isNotEmpty) {
-      return widget.recommendedWeakMotif!.trim();
+    if (tacticalText.contains('pin')) return 'pin';
+    if (tacticalText.contains('fork')) return 'fork';
+    if (tacticalText.contains('skewer')) return 'skewer';
+    if (tacticalText.contains('discovered')) return 'discovered';
+    if (tacticalText.contains('hanging')) return 'hanging';
+    if (tacticalText.contains('battery')) return 'coord';
+    if (tacticalText.contains('check')) return 'tactics';
+
+    final String weak = (widget.recommendedWeakMotif ?? '').trim();
+    if (weak.isNotEmpty) {
+      return weak;
     }
+
+    final String positionalText =
+        explanation?.positionalFactors.join(' ').toLowerCase() ?? '';
+    if (positionalText.contains('outpost')) return 'outpost';
+    if (positionalText.contains('passed pawn') ||
+        positionalText.contains('isolated') ||
+        positionalText.contains('backward')) {
+      return 'pawn_structure';
+    }
+    if (_focus == 'king_safety') return 'king_safety';
     return 'opening';
   }
 
@@ -348,24 +531,7 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            ChoiceChip(
-              key: const ValueKey<String>('coach_mode_explain'),
-              label: const Text('Position Coach'),
-              selected: !_gmMode,
-              onSelected: (_) => setState(() => _gmMode = false),
-            ),
-            ChoiceChip(
-              key: const ValueKey<String>('coach_mode_gm'),
-              label: const Text('Think Like a GM'),
-              selected: _gmMode,
-              onSelected: (_) => setState(() => _gmMode = true),
-            ),
-          ],
-        ),
+        _buildSegmentedCoachModeBar(context),
         const SizedBox(height: 10),
         if (_gmMode)
           GmWorkflowPanel(
@@ -378,130 +544,13 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
             onCommitMove: widget.onCommitMove,
           )
         else ...<Widget>[
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            for (final CoachAdapter adapter in widget.registry.adapters)
-              ChoiceChip(
-                key: ValueKey<String>('coach_provider_${adapter.providerId}'),
-                label: Text(adapter.displayName),
-                selected:
-                    widget.registry.activeAdapterId == adapter.providerId,
-                onSelected: (_) {
-                  widget.registry.selectAdapter(adapter.providerId);
-                  if (explanation != null) {
-                    _runExplain();
-                  }
-                },
-              ),
-            ActionChip(
-              key: const ValueKey<String>('coach_llm_config_button'),
-              avatar: const Icon(Icons.tune, size: 16),
-              label: Text(_showLlmConfig ? 'Hide LLM' : 'Optional LLM'),
-              onPressed: () =>
-                  setState(() => _showLlmConfig = !_showLlmConfig),
-            ),
-          ],
-        ),
-        if (_showLlmConfig) ...<Widget>[
-          const SizedBox(height: 10),
-          Container(
-            key: const ValueKey<String>('coach_llm_config_card'),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: scheme.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    const Expanded(
-                      child: Text(
-                        'Enable Optional BYO / Local LLM',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Switch(
-                      key: const ValueKey<String>('coach_llm_enabled_switch'),
-                      value: _llmConfig.enabled,
-                      onChanged: (bool val) => setState(
-                        () => _llmConfig = _llmConfig.copyWith(enabled: val),
-                      ),
-                    ),
-                  ],
-                ),
-                TextField(
-                  key: const ValueKey<String>('coach_llm_url_field'),
-                  controller: _llmUrlController,
-                  decoration: const InputDecoration(
-                    labelText: 'OpenAI-compatible Endpoint URL (HTTPS / localhost)',
-                    isDense: true,
-                  ),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  key: const ValueKey<String>('coach_llm_model_field'),
-                  controller: _llmModelController,
-                  decoration: const InputDecoration(
-                    labelText: 'Model',
-                    isDense: true,
-                  ),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  key: const ValueKey<String>('coach_llm_key_field'),
-                  controller: _llmKeyController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'API Key (session memory only, optional for local)',
-                    isDense: true,
-                  ),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                if (_llmConfigError != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    _llmConfigError!,
-                    style: TextStyle(color: scheme.error, fontSize: 11),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                FilledButton.tonal(
-                  key: const ValueKey<String>('coach_llm_save_button'),
-                  onPressed: _applyLlmConfig,
-                  child: const Text('Apply Endpoint'),
-                ),
-              ],
-            ),
-          ),
-        ],
+        _buildPersonaSelector(context),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            for (final (String id, String label) in _focusOptions)
-              ChoiceChip(
-                key: ValueKey<String>('coach_focus_$id'),
-                label: Text(label),
-                selected: _focus == id,
-                onSelected: (_) => _runExplain(overrideFocus: id),
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
         FilledButton.icon(
           key: const ValueKey<String>('coach_explain_button'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(44),
+          ),
           onPressed: (snap == null || _loading) ? null : () => _runExplain(),
           icon: _loading
               ? const SizedBox(
@@ -516,6 +565,8 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
                 : 'Refresh Explanation',
           ),
         ),
+        const SizedBox(height: 8),
+        _buildSegmentedFocusStrip(context),
         if (_error != null) ...<Widget>[
           const SizedBox(height: 10),
           Container(
@@ -585,6 +636,47 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Chip(
+                key: const ValueKey<String>('coach_persona_badge'),
+                visualDensity: VisualDensity.compact,
+                avatar: Icon(
+                  _personaIcon(explanation.persona),
+                  size: 14,
+                  color: scheme.primary,
+                ),
+                label: Text(
+                  explanation.visualArrows.isEmpty
+                      ? '${explanation.persona.displayName} Coach'
+                      : '${explanation.persona.displayName} Coach · ${explanation.visualArrows.length} arrow(s)',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (explanation.visualArrows.isNotEmpty)
+                for (final CoachVisualArrowDto arrow
+                    in explanation.visualArrows)
+                  Chip(
+                    key: ValueKey<String>(
+                      'coach_arrow_chip_${arrow.from}_${arrow.to}_${arrow.layer}',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      arrow.label != null && arrow.label!.isNotEmpty
+                          ? '${arrow.label!} (${arrow.from}→${arrow.to})'
+                          : '${arrow.from}→${arrow.to}',
+                      style: const TextStyle(fontSize: 10.5),
+                    ),
+                  ),
+            ],
           ),
           if (stale) ...<Widget>[
             const SizedBox(height: 6),
@@ -683,20 +775,34 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
             spacing: 6,
             runSpacing: 6,
             children: <Widget>[
-              for (final LegalMoveDto move in _topQuickCandidates())
-                ActionChip(
-                  key: ValueKey<String>('coach_quick_diag_${move.uci}'),
-                  avatar: const Icon(Icons.alt_route_rounded, size: 14),
-                  label: Text(
-                    '${move.piece.name[0].toUpperCase()}:${move.from}->${move.to}${move.isCapture ? "x" : ""}',
-                    style: const TextStyle(fontSize: 11),
+              for (final RankedCandidateMoveDto move in _topQuickCandidates())
+                Tooltip(
+                  message: '${move.san} (${move.tag})',
+                  child: ActionChip(
+                    key: ValueKey<String>('coach_quick_diag_${move.uci}'),
+                    avatar: Icon(
+                      move.enginePvRank != null
+                          ? Icons.bolt_rounded
+                          : Icons.alt_route_rounded,
+                      size: 14,
+                    ),
+                    label: Text(
+                      move.san,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onPressed: _diagnosingMove
+                        ? null
+                        : () {
+                            setState(() {
+                              _selectedCandidateUci = move.uci;
+                              _userPickedCandidateOnFen = true;
+                            });
+                            _runDiagnoseCandidateMove();
+                          },
                   ),
-                  onPressed: _diagnosingMove
-                      ? null
-                      : () {
-                          setState(() => _selectedCandidateUci = move.uci);
-                          _runDiagnoseCandidateMove();
-                        },
                 ),
             ],
           ),
@@ -713,20 +819,24 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
-                  items: widget.legalMoves
+                  items: _effectiveRankedCandidates()
                       .map(
-                        (LegalMoveDto m) => DropdownMenuItem<String>(
+                        (RankedCandidateMoveDto m) => DropdownMenuItem<String>(
                           value: m.uci,
                           child: Text(
-                            '${m.piece.name.toUpperCase()} ${m.from} -> ${m.to}${m.promotion != null ? "=${m.promotion!.name[0].toUpperCase()}" : ""}${m.isCapture ? " (cap)" : ""}',
+                            m.enginePvRank != null
+                                ? '${m.san} (${m.tag})'
+                                : m.san,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12),
                           ),
                         ),
                       )
                       .toList(growable: false),
-                  onChanged: (String? val) =>
-                      setState(() => _selectedCandidateUci = val),
+                  onChanged: (String? val) => setState(() {
+                    _selectedCandidateUci = val;
+                    _userPickedCandidateOnFen = true;
+                  }),
                 ),
               ),
               const SizedBox(width: 8),
@@ -851,8 +961,365 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
         ],
         const SizedBox(height: 12),
         _buildRecommendationsCard(context, explanation),
+        const SizedBox(height: 10),
+        _buildProviderSettingsDrawer(context, explanation),
         ],
       ],
+    );
+  }
+
+  Widget _buildSegmentedCoachModeBar(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    Widget segButton({
+      required Key key,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            child: InkWell(
+              key: key,
+              borderRadius: BorderRadius.circular(8),
+              onTap: onTap,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                decoration: BoxDecoration(
+                  color: selected ? scheme.primaryContainer : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        children: <Widget>[
+          segButton(
+            key: const ValueKey<String>('coach_mode_explain'),
+            label: 'Position Coach',
+            selected: !_gmMode,
+            onTap: () => setState(() => _gmMode = false),
+          ),
+          segButton(
+            key: const ValueKey<String>('coach_mode_gm'),
+            label: 'Think Like a GM',
+            selected: _gmMode,
+            onTap: () => setState(() => _gmMode = true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _personaIcon(CoachPersonaDto persona) {
+    return switch (persona) {
+      CoachPersonaDto.beginner => Icons.school_outlined,
+      CoachPersonaDto.tactical => Icons.bolt_outlined,
+      CoachPersonaDto.strategic => Icons.account_tree_outlined,
+      CoachPersonaDto.grandmaster => Icons.workspace_premium_outlined,
+    };
+  }
+
+  Widget _buildPersonaSelector(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey<String>('coach_persona_selector'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Text(
+                'Coaching Persona',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _persona.tagline,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final CoachPersonaDto persona in CoachPersonaDto.values)
+                Tooltip(
+                  message: persona.tagline,
+                  child: ChoiceChip(
+                    key: ValueKey<String>('coach_persona_${persona.wireName}'),
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(_personaIcon(persona), size: 14),
+                    label: Text(
+                      persona.displayName,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    selected: _persona == persona,
+                    onSelected: _loading
+                        ? null
+                        : (_) => _runExplain(overridePersona: persona),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentedFocusStrip(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey<String>('coach_focus_strip'),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        alignment: WrapAlignment.spaceEvenly,
+        children: <Widget>[
+          for (final (String id, String label) in _focusOptions)
+            ChoiceChip(
+              key: ValueKey<String>('coach_focus_$id'),
+              visualDensity: VisualDensity.compact,
+              label: Text(label, style: const TextStyle(fontSize: 11)),
+              selected: _focus == id,
+              onSelected: (_) => _runExplain(overrideFocus: id),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProviderSettingsDrawer(
+    BuildContext context,
+    CoachExplanationDto? explanation,
+  ) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey<String>('coach_provider_settings_card'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.75)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.tune, size: 15, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Coach Engine: ${widget.registry.activeAdapter.displayName}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey<String>('coach_llm_config_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () {
+                  final bool expanding = !_showLlmConfig;
+                  setState(() => _showLlmConfig = expanding);
+                  if (expanding) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final BuildContext? ctx = _llmConfigCardKey.currentContext;
+                      if (ctx != null) {
+                        Scrollable.ensureVisible(
+                          ctx,
+                          alignment: 0.5,
+                          duration: Duration.zero,
+                        );
+                      }
+                    });
+                  }
+                },
+                child: Text(
+                  _showLlmConfig ? 'Hide LLM' : 'Optional LLM',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+          if (widget.registry.adapters.length > 1 || _showLlmConfig) ...<Widget>[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final CoachAdapter adapter in widget.registry.adapters)
+                  ChoiceChip(
+                    key: ValueKey<String>(
+                      'coach_provider_${adapter.providerId}',
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      adapter.displayName,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    selected:
+                        widget.registry.activeAdapterId == adapter.providerId,
+                    onSelected: (_) {
+                      widget.registry.selectAdapter(adapter.providerId);
+                      if (explanation != null) {
+                        _runExplain();
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ],
+          if (_showLlmConfig) ...<Widget>[
+            const SizedBox(height: 8),
+            KeyedSubtree(
+              key: _llmConfigCardKey,
+              child: Container(
+                key: const ValueKey<String>('coach_llm_config_card'),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const Expanded(
+                        child: Text(
+                          'Enable Optional BYO / Local LLM',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Switch(
+                        key: const ValueKey<String>('coach_llm_enabled_switch'),
+                        value: _llmConfig.enabled,
+                        onChanged: (bool val) => setState(
+                          () => _llmConfig = _llmConfig.copyWith(enabled: val),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    key: const ValueKey<String>('coach_llm_url_field'),
+                    controller: _llmUrlController,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'OpenAI-compatible Endpoint URL (HTTPS / localhost)',
+                      isDense: true,
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const ValueKey<String>('coach_llm_model_field'),
+                    controller: _llmModelController,
+                    decoration: const InputDecoration(
+                      labelText: 'Model',
+                      isDense: true,
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const ValueKey<String>('coach_llm_key_field'),
+                    controller: _llmKeyController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'API Key (session memory only, optional for local)',
+                      isDense: true,
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  if (_llmConfigError != null) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Text(
+                      _llmConfigError!,
+                      style: TextStyle(color: scheme.error, fontSize: 11),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(
+                    key: const ValueKey<String>('coach_llm_save_button'),
+                    onPressed: _applyLlmConfig,
+                    child: const Text('Apply Endpoint'),
+                  ),
+                ],
+              ),
+            ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -862,7 +1329,13 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
   ) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String focusMotif = _resolveRecommendedMotif(explanation);
-    final AcademyStage stage = AcademyStage.forTopicTag(focusMotif);
+    final LessonRecommendationTarget targetLesson =
+        AcademyStage.resolveForMotif(focusMotif);
+    final AcademyStage stage = targetLesson.stage;
+    final bool hasMistakeDnaMatch =
+        (widget.recommendedWeakMotif ?? '').trim().isNotEmpty &&
+        widget.recommendedWeakMotif!.trim().toLowerCase() ==
+            focusMotif.toLowerCase();
     final bool hasActions =
         widget.onOpenRecommendedLesson != null ||
         widget.onOpenRecommendedDrills != null ||
@@ -886,7 +1359,9 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Coach Study Plan · Focus: ${focusMotif.replaceAll('_', ' ')} (${stage.shortLabel})',
+                  hasMistakeDnaMatch
+                      ? 'Mistake DNA Plan · ${focusMotif.replaceAll('_', ' ')} (${stage.shortLabel})'
+                      : 'Coach Study Plan · Focus: ${focusMotif.replaceAll('_', ' ')} (${stage.shortLabel})',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -899,8 +1374,8 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
           const SizedBox(height: 4),
           Text(
             widget.dueAdaptiveCount > 0
-                ? '${widget.dueAdaptiveCount} adaptive FSRS review card(s) due · Recommended GM Classic: ${stage.recommendedGmLabel}.'
-                : 'Recommended path: ${stage.title} · Pair this position with ${stage.recommendedGmLabel}.',
+                ? 'Target lesson: ${targetLesson.shortLessonTitle} · ${widget.dueAdaptiveCount} adaptive FSRS card(s) due.'
+                : 'Target lesson: ${targetLesson.shortLessonTitle} (${stage.title}) · Pair with ${stage.recommendedGmLabel}.',
             style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
           ),
           if (hasActions) ...<Widget>[
@@ -910,14 +1385,19 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
               runSpacing: 6,
               children: <Widget>[
                 if (widget.onOpenRecommendedLesson != null)
-                  ActionChip(
-                    key: const ValueKey<String>('coach_rec_lesson_button'),
-                    avatar: const Icon(Icons.school_outlined, size: 14),
-                    label: Text(
-                      'Study ${stage.shortLabel} Lesson',
-                      style: const TextStyle(fontSize: 11),
+                  Tooltip(
+                    message:
+                        'Open ${targetLesson.shortLessonTitle} (${targetLesson.moduleId})',
+                    child: ActionChip(
+                      key: const ValueKey<String>('coach_rec_lesson_button'),
+                      avatar: const Icon(Icons.school_outlined, size: 14),
+                      label: Text(
+                        'Study: ${targetLesson.shortLessonTitle}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onPressed: () =>
+                          widget.onOpenRecommendedLesson!(targetLesson.moduleId),
                     ),
-                    onPressed: widget.onOpenRecommendedLesson,
                   ),
                 if (widget.onOpenRecommendedDrills != null)
                   ActionChip(

@@ -403,6 +403,22 @@ pub unsafe extern "C" fn studio_ffi_select_sparring_move(
     to_cstring_raw(json)
 }
 
+/// Formats canonical FIDE SAN and ranks legal candidate moves via `analysis_core::rank_candidate_moves`.
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 JSON bytes (`RankCandidateMovesRequestDto`).
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_rank_candidate_moves(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => engine_service::handle_rank_candidate_moves(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
 /// Returns the active variation tree snapshot for `session_id`.
 #[no_mangle]
 pub extern "C" fn studio_ffi_get_variation_tree(session_id: u64) -> *mut c_char {
@@ -884,6 +900,60 @@ pub unsafe extern "C" fn studio_ffi_build_video_render_plan(
 ) -> *mut c_char {
     let json = match read_utf8_slice(payload_ptr, payload_len) {
         Ok(payload) => curriculum_service::handle_build_video_render_plan(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
+/// Returns the 6-tier Mastery Certification progress overview & exam specifications (`Subphase 15.1.1`).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 `CertificationOverviewRequestDto` JSON.
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_get_certification_overview(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => curriculum_service::handle_get_certification_overview(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
+/// Grades a tier mastery exam and issues a signed vector SVG certificate when passed (`Subphase 15.1.1`).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 `CertificationExamRequest` JSON.
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_evaluate_certification_exam(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => curriculum_service::handle_evaluate_certification_exam(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
+/// Returns the difficulty-ordered Timed Tactical puzzle ladder (`Subphase 15.1.2`).
+#[no_mangle]
+pub extern "C" fn studio_ffi_get_timed_tactical_ladder() -> *mut c_char {
+    to_cstring_raw(curriculum_service::handle_get_timed_tactical_ladder())
+}
+
+/// Evaluates a Puzzle Rush / Survival run into FSRS cards & Mistake DNA telemetry (`Subphase 15.1.2`).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 `TimedTacticalRunRequest` JSON.
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_complete_timed_tactical_run(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => curriculum_service::handle_complete_timed_tactical_run(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     to_cstring_raw(json)
@@ -1578,6 +1648,61 @@ pub extern "C" fn studio_wasm_verify_and_merge_sync_bundle(
 pub extern "C" fn studio_wasm_build_video_render_plan(payload_ptr: u32, payload_len: u32) -> u32 {
     let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
         Ok(payload) => curriculum_service::handle_build_video_render_plan(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: formats canonical FIDE SAN and ranks legal candidate moves via `analysis_core`.
+#[no_mangle]
+pub extern "C" fn studio_wasm_rank_candidate_moves(payload_ptr: u32, payload_len: u32) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => engine_service::handle_rank_candidate_moves(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: returns the 6-tier Mastery Certification overview & exam items (`Subphase 15.1.1`).
+#[no_mangle]
+pub extern "C" fn studio_wasm_get_certification_overview(
+    payload_ptr: u32,
+    payload_len: u32,
+) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => curriculum_service::handle_get_certification_overview(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: grades a Mastery Certification exam and issues a signed SVG certificate if passed (`Subphase 15.1.1`).
+#[no_mangle]
+pub extern "C" fn studio_wasm_evaluate_certification_exam(
+    payload_ptr: u32,
+    payload_len: u32,
+) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => curriculum_service::handle_evaluate_certification_exam(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: returns the difficulty-ordered Timed Tactical puzzle ladder (`Subphase 15.1.2`).
+#[no_mangle]
+pub extern "C" fn studio_wasm_get_timed_tactical_ladder() -> u32 {
+    alloc_wasm_result(curriculum_service::handle_get_timed_tactical_ladder())
+}
+
+/// WASM entrypoint: ingests a Puzzle Rush / Survival run into FSRS & Mistake DNA (`Subphase 15.1.2`).
+#[no_mangle]
+pub extern "C" fn studio_wasm_complete_timed_tactical_run(
+    payload_ptr: u32,
+    payload_len: u32,
+) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => curriculum_service::handle_complete_timed_tactical_run(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     alloc_wasm_result(json)

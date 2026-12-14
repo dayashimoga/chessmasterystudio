@@ -233,6 +233,8 @@ fn custom_coach_adapter_is_pluggable_over_grounded_fact_sheet() {
                 positional_factors: fact_sheet.positional_factors.clone(),
                 engine_notes: fact_sheet.engine_pv_notes.clone(),
                 highlighted_squares: fact_sheet.highlighted_squares.clone(),
+                persona: analysis_core::CoachPersona::Beginner,
+                visual_arrows: Vec::new(),
                 fact_sheet: fact_sheet.clone(),
             })
         }

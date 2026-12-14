@@ -16,7 +16,7 @@
 
 ## 2. Specialist Agent Roster
 
-Detailed role prompts live in [`.agents/agents/`](./.agents/agents/).
+Detailed role prompts live in [`.antigravity/agents/`](./.antigravity/agents/) (manifest: [`.antigravity/workspace.json`](./.antigravity/workspace.json), workflows: [`.antigravity/workflows/`](./.antigravity/workflows/)), alongside legacy discovery aliases in [`.agents/agents/`](./.agents/agents/).
 
 | Agent ID | Role | Primary Ownership | Key Verification Gate |
 |----------|------|-------------------|-----------------------|

@@ -22,6 +22,16 @@ on:
         required: false
         default: "auto"
         type: string
+      version_override:
+        description: "Optional version override (e.g. 0.2.0 or v0.2.0)"
+        required: false
+        default: ""
+        type: string
+      generate_changelog:
+        description: "Generate versioned changelog and build metadata artifact"
+        required: false
+        default: true
+        type: boolean
   workflow_dispatch:
     inputs:
       platform:
@@ -31,10 +41,10 @@ on:
         type: choice
         options:
           - all
-          - android
           - windows
           - linux
           - macos
+          - android
           - ios
           - web
       build_mode:
@@ -54,6 +64,19 @@ on:
           - auto
           - x64
           - arm64
+      version_override:
+        description: "Optional semantic version override (defaults to tag or Cargo.toml)"
+        required: false
+        default: ""
+        type: string
+      generate_changelog:
+        description: "Generate versioned build changelog & metadata artifact"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -75,9 +98,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - name: Format check
-        run: cargo fmt --check
+        run: cargo fmt --all -- --check
       - name: Clippy strict check
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Run Rust workspace tests
         run: cargo test --workspace --verbose
       - name: Check WASM target compilation
@@ -136,56 +159,158 @@ jobs:
       - uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify GPL contagion guard on manifests and lockfiles
+      - name: Verify GPL contagion guard on manifests and Stockfish notices
         run: |
           if grep -iE "(shakmaty|chessground|python-chess|dartchess)" Cargo.toml Cargo.lock app/pubspec.yaml app/pubspec.lock crates/*/Cargo.toml; then
             echo "ERROR: Prohibited GPL dependency detected!"
             exit 1
           fi
+          test -f app/web/stockfish/Copying.txt
+          test -f app/web/stockfish/NOTICE.txt
+          test -f app/web/stockfish/stockfish-19-lite-single.wasm
+
+  prepare-release-metadata:
+    name: Versioning & Changelog Generation
+    needs: [test-rust, test-flutter, security-license-audit]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      tag_label: ${{ steps.meta.outputs.tag_label }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Resolve semantic version and generate changelog
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version_override || '' }}
+          INPUT_PLATFORM: ${{ inputs.platform || 'all' }}
+          INPUT_MODE: ${{ inputs.build_mode || 'release' }}
+          INPUT_ARCH: ${{ inputs.arch || 'auto' }}
+          GEN_CHANGELOG: ${{ inputs.generate_changelog != false }}
+        run: |
+          RAW_VER="${INPUT_VERSION}"
+          if [ -z "$RAW_VER" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            RAW_VER="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$RAW_VER" ]; then
+            RAW_VER="$(grep -E '^version\s*=' Cargo.toml | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          CLEAN_VER="${RAW_VER#v}"
+          if [ -z "$CLEAN_VER" ]; then
+            CLEAN_VER="0.2.0"
+          fi
+          if ! [[ "$CLEAN_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z._-]+)?$ ]]; then
+            echo "ERROR: Invalid semantic version '${CLEAN_VER}'."
+            exit 1
+          fi
+          BUILD_NUM="${GITHUB_RUN_NUMBER:-1}"
+          TAG_LABEL="v${CLEAN_VER}"
+
+          echo "version=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+          echo "tag_label=${TAG_LABEL}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist/metadata
+          cat > dist/metadata/BUILD_VERSION.json <<EOF
+          {
+            "version": "${CLEAN_VER}",
+            "build_number": ${BUILD_NUM},
+            "tag": "${TAG_LABEL}",
+            "commit_sha": "${GITHUB_SHA}",
+            "ref": "${GITHUB_REF}",
+            "target_platform": "${INPUT_PLATFORM}",
+            "build_mode": "${INPUT_MODE}",
+            "arch": "${INPUT_ARCH}",
+            "generated_at_utc": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+
+          if [ "${GEN_CHANGELOG}" = "true" ]; then
+            PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+            {
+              echo "# Chess Mastery Studio — Build Changelog (${TAG_LABEL}+${BUILD_NUM})"
+              echo ""
+              echo "- **Version:** ${CLEAN_VER}+${BUILD_NUM}"
+              echo "- **Target Platform(s):** ${INPUT_PLATFORM}"
+              echo "- **Build Mode:** ${INPUT_MODE} (${INPUT_ARCH})"
+              echo "- **Commit:** \`${GITHUB_SHA}\`"
+              echo ""
+              echo "## Git Commits Included"
+              if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG_LABEL" ]; then
+                git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- \`%h\` %s (%an)" -n 50 || true
+              else
+                git log --no-merges --pretty=format:"- \`%h\` %s (%an)" -n 30 || true
+              fi
+              echo ""
+              echo ""
+              echo "## Repository CHANGELOG Snapshot"
+              head -n 80 CHANGELOG.md || true
+            } > dist/metadata/CHANGELOG_GENERATED.md
+          fi
+      - name: Upload version metadata & changelog artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-metadata-${{ inputs.build_mode || 'release' }}
+          path: dist/metadata/*
 
   build-web:
     name: Build Web/PWA (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'web' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Download compiled WASM asset
+        uses: actions/download-artifact@v4
         with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - name: Build Rust WASM core
-        run: |
-          cargo build -p studio_ffi --target wasm32-unknown-unknown --release
-          mkdir -p app/assets/wasm
-          cp target/wasm32-unknown-unknown/release/studio_ffi.wasm app/assets/wasm/studio_ffi.wasm
+          name: studio-ffi-wasm
+          path: app/assets/wasm
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Build Flutter Web
+      - name: Build Flutter Web (${{ needs.prepare-release-metadata.outputs.version }}+${{ needs.prepare-release-metadata.outputs.build_number }})
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          if [ "${{ inputs.build_mode || 'release' }}" = "debug" ]; then
-            flutter build web --profile
+          if [ "${MODE}" = "debug" ]; then
+            flutter build web --profile --build-name="${VER}" --build-number="${BN}"
           else
-            flutter build web --release
+            flutter build web --release --build-name="${VER}" --build-number="${BN}"
           fi
-      - name: Generate SHA-256 checksums
-        working-directory: app/build/web
-        run: find . -type f -print0 | sort -z | xargs -0 sha256sum > ../../web-sha256.txt
+          test -f build/web/wasm_bridge.js
+          test -f build/web/stockfish/stockfish-19-lite-single.wasm
+          test -f build/web/stockfish/Copying.txt
+          test -f build/web/stockfish/NOTICE.txt
+      - name: Package Web distribution archive & SHA-256 checksums
+        working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          MODE: ${{ inputs.build_mode || 'release' }}
+        run: |
+          mkdir -p dist/web
+          (cd build/web && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../../dist/web/web-files-sha256.txt)
+          tar -czf "dist/web/chess-mastery-studio-${VER}-web-${MODE}.tar.gz" -C build/web .
+          cd dist/web && sha256sum "chess-mastery-studio-${VER}-web-${MODE}.tar.gz" "web-files-sha256.txt" > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: chess-mastery-studio-web-${{ inputs.build_mode || 'release' }}
-          path: |
-            app/build/web/**
-            app/web-sha256.txt
+          path: app/dist/web/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chess-mastery-studio-web-site-${{ inputs.build_mode || 'release' }}
+          path: app/build/web/**
 
   build-android:
-    name: Build Android (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    name: Build Android (${{ inputs.build_mode || 'release' }} / ${{ inputs.arch || 'auto' }})
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'android' }}
     runs-on: ubuntu-latest
     steps:
@@ -214,22 +339,39 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
       - name: Build Android JNI native studio_ffi libraries
-        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
-      - name: Build standalone GPLv3 Stockfish executables for Android (arm64-v8a & x86_64)
+        env:
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
+        run: |
+          if [ "$ARCH_IN" = "arm64" ]; then
+            cargo ndk -t arm64-v8a -o app/android/app/src/main/jniLibs build -p studio_ffi --release
+          elif [ "$ARCH_IN" = "x64" ]; then
+            cargo ndk -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
+          else
+            cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/android/app/src/main/jniLibs build -p studio_ffi --release
+          fi
+      - name: Build standalone GPLv3 Stockfish executables for Android
+        env:
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
         run: |
           NDK_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export PATH="$NDK_BIN:$PATH"
           git clone --depth 1 --branch sf_17.1 https://github.com/official-stockfish/Stockfish.git /tmp/stockfish-src
           make -C /tmp/stockfish-src/src net
-          make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=armv8 COMP=ndk
-          "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
-          cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
-          chmod 0755 app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
-          make -C /tmp/stockfish-src/src clean
-          make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=x86-64 COMP=clang CXX="$NDK_BIN/x86_64-linux-android24-clang++"
-          "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
-          cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/x86_64/libstockfish.so
-          chmod 0755 app/android/app/src/main/jniLibs/x86_64/libstockfish.so
+          if [ "$ARCH_IN" = "auto" ] || [ "$ARCH_IN" = "arm64" ]; then
+            make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=armv8 COMP=ndk
+            "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
+            mkdir -p app/android/app/src/main/jniLibs/arm64-v8a
+            cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+            chmod 0755 app/android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+            make -C /tmp/stockfish-src/src clean
+          fi
+          if [ "$ARCH_IN" = "auto" ] || [ "$ARCH_IN" = "x64" ]; then
+            make -C /tmp/stockfish-src/src -j"$(nproc)" build ARCH=x86-64 COMP=clang CXX="$NDK_BIN/x86_64-linux-android24-clang++"
+            "$NDK_BIN/llvm-strip" /tmp/stockfish-src/src/stockfish
+            mkdir -p app/android/app/src/main/jniLibs/x86_64
+            cp /tmp/stockfish-src/src/stockfish app/android/app/src/main/jniLibs/x86_64/libstockfish.so
+            chmod 0755 app/android/app/src/main/jniLibs/x86_64/libstockfish.so
+          fi
           mkdir -p app/dist/android
           cp /tmp/stockfish-src/Copying.txt app/dist/android/STOCKFISH_GPL3_COPYING.txt
           printf '%s\n' \
@@ -248,19 +390,41 @@ jobs:
           cache: true
       - name: Build Android APK / AAB
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          if [ "${{ inputs.build_mode || 'release' }}" = "debug" ]; then
-            flutter build apk --debug
-          else
-            flutter build apk --release
-            flutter build appbundle --release
+          TARGET_ARGS=""
+          if [ "$ARCH_IN" = "arm64" ]; then
+            TARGET_ARGS="--target-platform android-arm64"
+          elif [ "$ARCH_IN" = "x64" ]; then
+            TARGET_ARGS="--target-platform android-x64"
           fi
-      - name: Generate SHA-256 checksums
+          if [ "${MODE}" = "debug" ]; then
+            flutter build apk --debug --build-name="${VER}" --build-number="${BN}" $TARGET_ARGS
+          else
+            flutter build apk --release --build-name="${VER}" --build-number="${BN}" $TARGET_ARGS
+            flutter build appbundle --release --build-name="${VER}" --build-number="${BN}"
+          fi
+      - name: Generate versioned APK/AAB packages & SHA-256 checksums
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           mkdir -p dist/android
-          find build/app/outputs -type f \( -name "*.apk" -o -name "*.aab" \) -exec cp {} dist/android/ \;
+          while IFS= read -r -d '' apk; do
+            base="$(basename "$apk")"
+            cp "$apk" "dist/android/chess-mastery-studio-${VER}-${ARCH_IN}-${base}"
+          done < <(find build/app/outputs -type f -name "*.apk" -print0)
+          while IFS= read -r -d '' aab; do
+            base="$(basename "$aab")"
+            cp "$aab" "dist/android/chess-mastery-studio-${VER}-${ARCH_IN}-${base}"
+          done < <(find build/app/outputs -type f -name "*.aab" -print0)
           cd dist/android && sha256sum * > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -269,7 +433,7 @@ jobs:
 
   build-windows:
     name: Build Windows (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows' }}
     runs-on: windows-latest
     steps:
@@ -288,26 +452,42 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-      - name: Build Flutter Windows & bundle studio_ffi.dll
+      - name: Build Flutter Windows, package portable ZIP / installer & SHA-256 checksums
         working-directory: app
         shell: pwsh
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          $mode = "${{ inputs.build_mode || 'release' }}"
-          flutter build windows --$mode
+          $ver = $env:VER
+          $bn = $env:BN
+          $mode = $env:MODE
+          flutter build windows --$mode --build-name=$ver --build-number=$bn
           $outDir = "build/windows/x64/runner/" + ($mode.Substring(0,1).ToUpper() + $mode.Substring(1))
           Copy-Item "../target/release/studio_ffi.dll" "$outDir/studio_ffi.dll" -Force
-          Get-ChildItem -Path $outDir -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $($_.Path)" } | Out-File -Encoding utf8 windows-sha256.txt
+          New-Item -ItemType Directory -Force -Path "dist/windows" | Out-Null
+          $zipPath = "dist/windows/chess-mastery-studio-$ver-windows-x64-$mode.zip"
+          Compress-Archive -Path "$outDir/*" -DestinationPath $zipPath -Force
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) {
+            $srcFull = (Resolve-Path $outDir).Path
+            $outFull = (Resolve-Path "dist/windows").Path
+            & $iscc "/DAppVersion=$ver" "/DSrcDir=$srcFull" "/DOutDir=$outFull" "/DOutFile=chess-mastery-studio-$ver-windows-x64-$mode-setup" "../packaging/windows/chess_mastery_studio.iss"
+          }
+          Get-ChildItem -Path "dist/windows" -File | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Out-File -Encoding utf8 "dist/windows/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: chess-mastery-studio-windows-x64-${{ inputs.build_mode || 'release' }}
-          path: |
-            app/build/windows/x64/runner/**
-            app/windows-sha256.txt
+          path: app/dist/windows/*
 
   build-linux:
     name: Build Linux (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux' }}
     runs-on: ubuntu-latest
     steps:
@@ -332,17 +512,24 @@ jobs:
           cache: true
       - name: Build Flutter Linux
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          flutter build linux --${{ inputs.build_mode || 'release' }}
+          flutter build linux --${MODE} --build-name="${VER}" --build-number="${BN}"
       - name: Package portable Linux bundle & checksum
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           mkdir -p dist/linux
-          BUNDLE_DIR="build/linux/x64/${{ inputs.build_mode || 'release' }}/bundle"
+          BUNDLE_DIR="build/linux/x64/${MODE}/bundle"
           mkdir -p "$BUNDLE_DIR/lib"
           cp ../target/release/libstudio_ffi.so "$BUNDLE_DIR/lib/libstudio_ffi.so"
-          tar -czf dist/linux/chess-mastery-studio-linux-x64-${{ inputs.build_mode || 'release' }}.tar.gz -C "$BUNDLE_DIR" .
+          tar -czf "dist/linux/chess-mastery-studio-${VER}-linux-x64-${MODE}.tar.gz" -C "$BUNDLE_DIR" .
           cd dist/linux && sha256sum * > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -350,21 +537,36 @@ jobs:
           path: app/dist/linux/*
 
   build-macos:
-    name: Build macOS (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    name: Build macOS (${{ inputs.build_mode || 'release' }} / ${{ inputs.arch || 'auto' }})
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Download compiled WASM asset
         uses: actions/download-artifact@v4
         with:
           name: studio-ffi-wasm
           path: app/assets/wasm
-      - name: Build Rust libraries
-        run: cargo build --workspace --release
+      - name: Build Rust libraries for macOS target
+        env:
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
+        run: |
+          if [ "$ARCH_IN" = "x64" ]; then
+            cargo build -p studio_ffi --target x86_64-apple-darwin --release
+            mkdir -p target/release
+            cp target/x86_64-apple-darwin/release/libstudio_ffi.dylib target/release/libstudio_ffi.dylib
+          elif [ "$ARCH_IN" = "arm64" ]; then
+            cargo build -p studio_ffi --target aarch64-apple-darwin --release
+            mkdir -p target/release
+            cp target/aarch64-apple-darwin/release/libstudio_ffi.dylib target/release/libstudio_ffi.dylib
+          else
+            cargo build --workspace --release
+          fi
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -372,17 +574,25 @@ jobs:
           cache: true
       - name: Build Flutter macOS
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          flutter build macos --${{ inputs.build_mode || 'release' }}
+          flutter build macos --${MODE} --build-name="${VER}" --build-number="${BN}"
       - name: Bundle libstudio_ffi.dylib & checksum macOS bundle
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          MODE: ${{ inputs.build_mode || 'release' }}
+          ARCH_IN: ${{ inputs.arch || 'auto' }}
         run: |
           mkdir -p dist/macos
-          MODE_CAP=$(echo "${{ inputs.build_mode || 'release' }}" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+          MODE_CAP=$(echo "${MODE}" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
           mkdir -p "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app/Contents/Frameworks"
           cp ../target/release/libstudio_ffi.dylib "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app/Contents/Frameworks/libstudio_ffi.dylib"
-          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app" "dist/macos/chess-mastery-studio-macos-${{ inputs.build_mode || 'release' }}.app.zip"
+          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/${MODE_CAP}/chess_mastery_studio.app" "dist/macos/chess-mastery-studio-${VER}-macos-${ARCH_IN}-${MODE}.app.zip"
           cd dist/macos && shasum -a 256 * > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -391,7 +601,7 @@ jobs:
 
   build-ios-unsigned:
     name: Build iOS Unsigned/Simulator (${{ inputs.build_mode || 'release' }})
-    needs: [test-rust, test-flutter, security-license-audit]
+    needs: [test-rust, test-flutter, security-license-audit, prepare-release-metadata]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'ios' }}
     runs-on: macos-latest
     steps:
@@ -414,14 +624,23 @@ jobs:
           cache: true
       - name: Build unsigned iOS runner (no codesign)
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          BN: ${{ needs.prepare-release-metadata.outputs.build_number }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           flutter pub get
-          flutter build ios --${{ inputs.build_mode || 'release' }} --no-codesign
+          flutter build ios --${MODE} --no-codesign --build-name="${VER}" --build-number="${BN}"
       - name: Package explicitly labeled unsigned iOS artifact
         working-directory: app
+        env:
+          VER: ${{ needs.prepare-release-metadata.outputs.version }}
+          MODE: ${{ inputs.build_mode || 'release' }}
         run: |
           mkdir -p dist/ios
-          ditto -c -k --sequesterRsrc --keepParent "build/ios/iphoneos/Runner.app" "dist/ios/chess-mastery-studio-ios-UNSIGNED-${{ inputs.build_mode || 'release' }}.app.zip"
+          APP_BUNDLE="$(find build/ios -maxdepth 2 -type d -name "Runner.app" | head -n 1)"
+          test -n "$APP_BUNDLE"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "dist/ios/chess-mastery-studio-${VER}-ios-UNSIGNED-${MODE}.app.zip"
           cd dist/ios && shasum -a 256 * > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

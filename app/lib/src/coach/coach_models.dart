@@ -5,8 +5,105 @@
 library;
 
 import '../analysis/xray_models.dart';
+import '../board/board_arrows.dart';
 import '../bridge/bridge_models.dart';
 import '../engine/engine_models.dart';
+
+enum CoachPersonaDto {
+  beginner(
+    'beginner',
+    'Beginner',
+    'Fundamentals, king safety & plain guidance',
+  ),
+  tactical(
+    'tactical',
+    'Tactical',
+    'Forcing motifs, pins, forks & SEE exchanges',
+  ),
+  strategic(
+    'strategic',
+    'Strategic',
+    'Pawn structure, outposts & piece coordination',
+  ),
+  grandmaster(
+    'grandmaster',
+    'Grandmaster',
+    'Prophylaxis, imbalances & candidate trees',
+  );
+
+  const CoachPersonaDto(this.wireName, this.displayName, this.tagline);
+
+  final String wireName;
+  final String displayName;
+  final String tagline;
+
+  static CoachPersonaDto fromWire(String? value) {
+    return switch (value?.trim().toLowerCase()) {
+      'tactical' => CoachPersonaDto.tactical,
+      'strategic' => CoachPersonaDto.strategic,
+      'grandmaster' => CoachPersonaDto.grandmaster,
+      'beginner' || null || '' => CoachPersonaDto.beginner,
+      _ => CoachPersonaDto.beginner,
+    };
+  }
+}
+
+class CoachVisualArrowDto {
+  const CoachVisualArrowDto({
+    required this.from,
+    required this.to,
+    required this.layer,
+    this.pvRank = 0,
+    this.label,
+  });
+
+  factory CoachVisualArrowDto.fromJson(Map<String, dynamic> json) {
+    return CoachVisualArrowDto(
+      from: json['from'] as String,
+      to: json['to'] as String,
+      layer: json['layer'] as String? ?? 'instructional',
+      pvRank: (json['pv_rank'] as num?)?.toInt() ?? 0,
+      label: json['label'] as String?,
+    );
+  }
+
+  final String from;
+  final String to;
+  final String layer;
+  final int pvRank;
+  final String? label;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'from': from,
+      'to': to,
+      'layer': layer,
+      'pv_rank': pvRank,
+      'label': label,
+    };
+  }
+
+  BoardArrowLayer resolveBoardLayer() {
+    return switch (layer) {
+      'best' => BoardArrowLayer.best,
+      'candidate' => BoardArrowLayer.candidate,
+      'alternative' => BoardArrowLayer.alternative,
+      'threat' => BoardArrowLayer.threat,
+      'defense' => BoardArrowLayer.defense,
+      _ => BoardArrowLayer.instructional,
+    };
+  }
+
+  BoardArrowSpec toBoardArrowSpec() {
+    return BoardArrowSpec(
+      from: from,
+      to: to,
+      layer: resolveBoardLayer(),
+      pvRank: pvRank > 0 ? pvRank : 1,
+      label: label,
+    );
+  }
+}
 
 enum CoachProviderKindDto {
   offlineEngineGrounded,
@@ -147,6 +244,8 @@ class CoachExplanationDto {
     required this.engineNotes,
     required this.highlightedSquares,
     required this.factSheet,
+    this.persona = CoachPersonaDto.beginner,
+    this.visualArrows = const <CoachVisualArrowDto>[],
   });
 
   factory CoachExplanationDto.fromJson(Map<String, dynamic> json) {
@@ -168,6 +267,14 @@ class CoachExplanationDto {
       factSheet: GroundedCoachFactSheetDto.fromJson(
         json['fact_sheet'] as Map<String, dynamic>,
       ),
+      persona: CoachPersonaDto.fromWire(json['persona'] as String?),
+      visualArrows:
+          (json['visual_arrows'] as List<dynamic>? ?? const <dynamic>[])
+              .map(
+                (dynamic e) =>
+                    CoachVisualArrowDto.fromJson(e as Map<String, dynamic>),
+              )
+              .toList(growable: false),
     );
   }
 
@@ -181,6 +288,8 @@ class CoachExplanationDto {
   final List<String> engineNotes;
   final List<String> highlightedSquares;
   final GroundedCoachFactSheetDto factSheet;
+  final CoachPersonaDto persona;
+  final List<CoachVisualArrowDto> visualArrows;
 
   bool get isEngineGrounded => provenanceTag == 'engine_grounded';
 }
@@ -456,4 +565,48 @@ class GmWorkflowReportDto {
   final List<String> highlightedSquares;
 
   bool get isEngineGrounded => provenanceTag == 'engine_grounded';
+}
+
+/// Ranked candidate move in authoritative FIDE SAN computed by `analysis_core` (`Subphase 13.2.1`).
+class RankedCandidateMoveDto {
+  const RankedCandidateMoveDto({
+    required this.from,
+    required this.to,
+    required this.uci,
+    required this.san,
+    this.promotion,
+    required this.isCapture,
+    required this.isCastle,
+    required this.priorityScore,
+    this.enginePvRank,
+    required this.tag,
+  });
+
+  factory RankedCandidateMoveDto.fromJson(Map<String, dynamic> json) {
+    return RankedCandidateMoveDto(
+      from: json['from'] as String,
+      to: json['to'] as String,
+      uci: json['uci'] as String,
+      san: json['san'] as String,
+      promotion: json['promotion'] != null
+          ? PieceKindDto.fromWire(json['promotion'] as String)
+          : null,
+      isCapture: json['is_capture'] as bool,
+      isCastle: json['is_castle'] as bool,
+      priorityScore: json['priority_score'] as int,
+      enginePvRank: json['engine_pv_rank'] as int?,
+      tag: json['tag'] as String,
+    );
+  }
+
+  final String from;
+  final String to;
+  final String uci;
+  final String san;
+  final PieceKindDto? promotion;
+  final bool isCapture;
+  final bool isCastle;
+  final int priorityScore;
+  final int? enginePvRank;
+  final String tag;
 }

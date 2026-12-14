@@ -663,3 +663,145 @@
 ### Verified & Approved
 - **Verification Suite:** Added [`academy_ux_overhaul_test.dart`](file:///H:/chessmasterystudio/app/test/academy_ux_overhaul_test.dart), refreshed affected shell layout goldens, and verified `flutter analyze` (`0` issues), `flutter test -j 1 --reporter compact` (`110/110` passed), and `flutter build web --release` (`√ Built build\web`).
 - **Licensing & Reviews:** `cargo deny check licenses` (`licenses ok`), `cargo deny check advisories bans sources` (`ok`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) — both **`APPROVED`**.
+
+
+## [Stage 13.1.1] - Desktop Layout & Navigation Consolidation
+### Changed & Fixed
+- **Balanced Wide-Desktop Composition:** Replaced the `410px` right-pinned side column in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) with a centered `ConstrainedBox(maxWidth: 1680)` composition pairing the chessboard cleanly (`24px` gutter) alongside a proportional `420–640px` `desktop_inspector_container`, eliminating dead center-right space on `1280px–1920px+` screens.
+- **Consolidated Primary Navigation Tier:** Replaced separate `quick_launch_bar` + duplicate workspace tab rows (`Play AI`/`Play`, `Academy`/`Learn`, `AI Coach`/`Coach`) with `_buildUnifiedPrimaryNavItems` (`primary_nav_bar`), wrapping `Board`, `Analysis`, `Play AI`, `Academy`, `Coach`, `X-Ray`, `Tree`, `GM Classics`, `Puzzles & DNA`, `Video`, and `Edit` cleanly with zero label clipping (`GM Clas...` fixed).
+- **AppBar Right-Edge Clip Fix:** Added `titleSpacing: 12`, `MaterialTapTargetSize.shrinkWrap`, and an `8px` trailing gutter after `flip_board_button` so all 6 AppBar actions remain unclipped across `360x800` mobile through `1920x1080` desktop.
+
+### Verified & Approved
+- Added multi-breakpoint geometry & zero-clipping tests (`1280x720`, `1920x1080`, `768x1024`, `360x800`) in [`academy_ux_overhaul_test.dart`](file:///H:/chessmasterystudio/app/test/academy_ux_overhaul_test.dart) and refreshed affected full-shell goldens.
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`114/114` passed), `flutter build web --release` (`√ Built build\web`), and `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+## [Stage 13.1.2] - Academy & Coach Visual Declutter
+### Changed & Fixed
+- **Clean Academy Headers & Wrap-Safe Module Pills:** Removed developer `schema v...` metadata from [`lesson_player_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/lesson_player_widget.dart) and replaced single-line truncating `ChoiceChip`s with multi-line wrapping `_buildModuleSelectorPill` cards so long Tier 7–9 module titles never clip mid-word (`...Fortresse`, `...Conver`).
+- **Prominent Coach Hero CTA & Collapsed Settings Drawer:** Refactored [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart) to show `_buildSegmentedCoachModeBar`, full-width `Explain Position` hero button (`coach_explain_button`), and compact `_buildSegmentedFocusStrip` up top, collapsing secondary provider/LLM configuration into `_buildProviderSettingsDrawer` below Study Recommendations.
+
+### Verified & Approved
+- Added metadata & Coach visual-hierarchy assertions in [`academy_ux_overhaul_test.dart`](file:///H:/chessmasterystudio/app/test/academy_ux_overhaul_test.dart) and refreshed [`lesson_player_guided_demo.png`](file:///H:/chessmasterystudio/app/test/goldens/lesson_player_guided_demo.png).
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`114/114` passed), `flutter build web --release` (`√ Built build\web`), and `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+## [Stage 13.2.1] - SAN Candidate Ranking & Auto-Clear Overlays
+### Changed & Fixed
+- **Authoritative FIDE SAN & Ranked Candidates:** Populated canonical `san` on `LegalMoveDto` via `chess_core::format_san` ([dto.rs](file:///H:/chessmasterystudio/crates/studio_ffi/src/dto.rs), [service.rs](file:///H:/chessmasterystudio/crates/studio_ffi/src/service.rs), [curriculum_service.rs](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs)), implemented `rank_candidate_moves` in [`coach.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/coach.rs) prioritizing genuine UCI Multi-PV lines and chess heuristics, exposed `studio_ffi_rank_candidate_moves` / `studio_wasm_rank_candidate_moves`, and updated [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart) to render clean SAN (`e4`, `Nf3`, `b8=Q+`) instead of `P:a2->a3` / `PAWN a2 -> a3`.
+- **Promotion Wire Normalization & Segmented Bar A11y:** Emitted canonical piece names (`queen`/`rook`/`bishop`/`knight`) from `rank_candidate_moves`, accepted both full names and short promo codes in `PieceKindDto.fromWire` ([bridge_models.dart](file:///H:/chessmasterystudio/app/lib/src/bridge/bridge_models.dart)), and wrapped `_buildSegmentedCoachModeBar` items in `Semantics(button: true, selected: ...)` + `InkWell`.
+- **Auto-Clear Coach Overlays:** Tracked board FEN and epoch inside [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (`_onControllerChanged` and `_refreshXrayForSnapshot`) so `_coachArrows` clears automatically whenever the active position changes.
+- **Supply Chain Fix:** Updated `serde_json` (`1.0.154 -> 1.0.157`) in `Cargo.lock` to resolve `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, and `RUSTSEC-2026-0659`.
+
+### Verified & Approved
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`88` active passed, `0` failed, `1` ignored deep Perft benchmark), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), and rebuilt `studio_ffi` release `.dll` + `studio_ffi.wasm`.
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`116/116` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+## [Stage 13.2.2] - Multi-Monitor & Resizable Split-Pane Support
+### Added & Changed
+- **Resizable Split-Pane Divider (Desktop & Tablet):** Replaced static split gaps in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) with `_buildVerticalSplitDivider`, providing column-resize cursor affordance, semantic slider labeling, smooth clamped drag ratios (`[0.28, 0.58]` desktop, `[0.32, 0.56]` tablet), and double-tap reset to default proportions.
+- **Detachable Floating Workspace & Multi-Monitor Companion Windows:** Added `detach_workspace_button` and `workspace_layout_menu_button` on wide shells (`shellConstraints.maxWidth >= 600px` via `LayoutBuilder`, preserving zero-overflow `320x568`/`360x800` mobile bars), `_buildDetachedWorkspaceLayout` (draggable titlebar, corner resize grip, minimize/expand, 1-click Dock), `StudioWindowRole.boardOnly` / `inspectorOnly` layouts, and cross-window `BroadcastChannel('chess_mastery_studio_sync')` live FEN synchronization ([workspace_window_helper.dart](file:///H:/chessmasterystudio/app/lib/src/ui/workspace_window_helper.dart), [workspace_window_web.dart](file:///H:/chessmasterystudio/app/lib/src/ui/workspace_window_web.dart), [wasm_bridge.js](file:///H:/chessmasterystudio/app/web/wasm_bridge.js)).
+- **Keyboard Escape & Fullscreen Focus Continuity:** Preserved keyboard focus inside [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) on fullscreen/clarity transitions and updated [`chess_board_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/board/chess_board_widget.dart) so `Escape` bubbles up when no board piece selection, promotion modal, or keyboard cursor is active.
+
+### Verified & Approved
+- Added [`split_pane_multimonitor_test.dart`](file:///H:/chessmasterystudio/app/test/split_pane_multimonitor_test.dart) (`5` tests) and refreshed the two affected shell goldens ([`lesson_player_guided_demo.png`](file:///H:/chessmasterystudio/app/test/goldens/lesson_player_guided_demo.png), [`variation_tree_time_machine.png`](file:///H:/chessmasterystudio/app/test/goldens/variation_tree_time_machine.png)).
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`121/121` passed), `flutter build web --release` (`√ Built build\web`), Rust `cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo deny check` clean, and independent `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+## [Stage 14.1.1] - Zero-Config Stockfish WASM for Web
+### Added & Changed
+- **Isolated Stockfish 19 Lite WASM Bundle:** Shipped `stockfish@19.0.2` multi-thread (`stockfish-19-lite.{js,wasm}`) and single-thread fallback (`stockfish-19-lite-single.{js,wasm}`) alongside verbatim GPL-3.0 [`Copying.txt`](file:///H:/chessmasterystudio/app/web/stockfish/Copying.txt) and SHA-256 [`NOTICE.txt`](file:///H:/chessmasterystudio/app/web/stockfish/NOTICE.txt) under `app/web/stockfish/` (strictly isolated in a WebWorker per `ADR-0002` and [`LICENSES.md`](file:///H:/chessmasterystudio/LICENSES.md)).
+- **`COOP`/`COEP` Multi-Thread Detection & Single-Thread Fallback:** Added `window.chessStudioWebEngine.detectCapabilities()` in [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js), pure-Dart [`web_engine_capabilities.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/web_engine_capabilities.dart), upgraded [`stockfish_worker.js`](file:///H:/chessmasterystudio/app/web/stockfish_worker.js), and enhanced [`engine_service_web.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/engine_service_web.dart) to auto-select multi-thread NNUE when cross-origin isolated, fall back to single-thread WASM automatically when headers are absent or pthread spawning fails, support both plain-UCI strings and worker envelopes, and expose live runtime diagnostics.
+- **Zero-Config Web Auto-Connect:** Added `_autoConnectWebEngine()` and a `750ms` Web search budget in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) (keeping offline `N/A` / `Engine Unavailable` honest when blocked or disconnected) and updated [`engine_manager_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/engine/engine_manager_panel.dart).
+
+### Verified & Approved
+- Added Stockfish 19 WASM UCI parsing test in [`uci_protocol_tests.rs`](file:///H:/chessmasterystudio/crates/engine_uci/tests/uci_protocol_tests.rs) and `WebEngineWorkerPlan` unit tests in [`engine_manager_test.dart`](file:///H:/chessmasterystudio/app/test/engine_manager_test.dart).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`89` active passed, `0` failed, `1` ignored deep Perft benchmark), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`).
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`122/122` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+
+## [Stage 14.2.1] - 4-Persona AI Coach System
+### Added & Changed
+- **Rust Persona & Visual Arrow Engine (`analysis_core` + `studio_ffi`):** Added `CoachPersona` (`Beginner`, `Tactical`, `Strategic`, `Grandmaster`), `CoachVisualArrow`, `explain_position_with_persona`, and `build_llm_coach_prompt_for_persona` in [`coach.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/coach.rs), re-exported in [`lib.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/lib.rs), and wired through [`engine_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/engine_service.rs). Offline explanations emit only `"instructional"`, `"threat"`, and `"defense"` arrow layers and never fabricate Stockfish evaluations or `"best"`/`"candidate"`/`"alternative"` PV layers without genuine UCI lines.
+- **Flutter Persona Selector & Board Visuals:** Added `CoachPersonaDto` and `CoachVisualArrowDto` in [`coach_models.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_models.dart), propagated `persona` across [`studio_bridge.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), [`studio_bridge_native.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge_native.dart), [`studio_bridge_web.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge_web.dart), [`coach_adapter.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_adapter.dart), and [`llm_coach_adapter.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/llm_coach_adapter.dart), and added the 4-persona selector (`coach_persona_selector`), `coach_persona_badge`, arrow chips, and automatic `onArrowsChanged` emission in [`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart).
+
+### Verified & Approved
+- Added Rust test `four_personas_produce_distinct_grounded_advice_and_visual_arrows` in [`coach.rs`](file:///H:/chessmasterystudio/crates/analysis_core/src/coach.rs) and Flutter widget test `Subphase 14.2.1 switches across 4 Coach Personas with distinct advice and visual board arrows` in [`coach_panel_test.dart`](file:///H:/chessmasterystudio/app/test/coach_panel_test.dart).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`90` active passed, `0` failed, `1` ignored deep Perft benchmark), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), and rebuilt native `studio_ffi.dll` + `studio_ffi.wasm`.
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`123/123` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+
+## [Stage 14.2.2] - Deep-Linked Study Plans & Weakness Routing (Stage 14 Complete)
+### Added & Changed
+- **Single-Source Motif-to-Module Routing:** Added `LessonRecommendationTarget` and `AcademyStage.resolveForMotif` in [`learning_path_models.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/learning_path_models.dart) (`AcademyStage.forTopicTag` now delegates cleanly) mapping tactical alerts, structural observations, and Mistake DNA weaknesses directly onto built-in curriculum `moduleId`s (`t4_pins_01`, `t4_forks_and_skewers_01`, `t6_opposition_endgames_01`, etc.).
+- **Coach-to-Academy Deep-Linking & Fresh-Mount Fix:** Updated `CoachPanelWidget` ([`coach_panel_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/coach/coach_panel_widget.dart)) to emit target `moduleId` via `onOpenRecommendedLesson: ValueChanged<String>?`, surface `Mistake DNA Plan` / `Study: <Title>` labels, and qualify `coach_arrow_chip_*` keys with `${arrow.layer}`; wired `_openAcademyTab(moduleId: moduleId)` in [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart) and honored `widget.requestedModuleId` during `initState()` in [`lesson_player_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/lesson_player_widget.dart).
+
+### Verified & Approved
+- Added 3 regression and E2E routing tests (`Pin -> t4_pins_01`, `Mistake DNA endgame_opposition -> t6_opposition_endgames_01`, and catalog verification against `listBuiltinCurriculum()`) in [`academy_ux_overhaul_test.dart`](file:///H:/chessmasterystudio/app/test/academy_ux_overhaul_test.dart).
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`126/126` passed), `flutter build web --release` (`√ Built build\web`), `cargo fmt --all -- --check` & `cargo deny check` clean, and independent `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+
+## [Stage 15.1.1] - Mastery Certification Engine
+### Added & Changed
+- **Rust 6-Tier Certification Core (`study_core` + `studio_ffi`):** Added [`certification.rs`](file:///H:/chessmasterystudio/crates/study_core/src/certification.rs) (`#![forbid(unsafe_code)]`) defining `Beginner`, `Intermediate`, `Advanced`, `Expert`, `Master`, and `Grandmaster` certifications (`75%..90%` accuracy thresholds, `3..0` hint caps) backed directly by `chess_core`-compiled challenges in `builtin_curriculum_modules()`, deterministic FNV-1a64 integrity digests, and sanitized SVG/Markdown certificate synthesis; exposed C-ABI & WASM endpoints in [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), and [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js).
+- **Flutter Certification Console, Persistence & Export:** Extended [`curriculum_models.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/curriculum_models.dart), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), [`studio_database.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/studio_database.dart), and [`web_store_backend.dart`](file:///H:/chessmasterystudio/app/lib/src/storage/web_store_backend.dart); created [`certification_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/certification_panel.dart) and [`certificate_exporter.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/certificate_exporter.dart) (`.svg` & print-ready `.html` downloads/saves) integrated under the `Certificates` sub-mode in [`lesson_player_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/lesson_player_widget.dart).
+
+### Verified & Approved
+- Added 2 Rust certification tests in [`certification.rs`](file:///H:/chessmasterystudio/crates/study_core/src/certification.rs) and 3 Flutter E2E/persistence/export tests in [`certification_engine_test.dart`](file:///H:/chessmasterystudio/app/test/certification_engine_test.dart).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`92` active passed, `0` failed, `1` ignored deep Perft benchmark), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), and rebuilt native `studio_ffi.dll` + `studio_ffi.wasm`.
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`129/129` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+
+## [Stage 15.1.2] - Timed Tactical Modes (Puzzle Rush / Survival -> FSRS & Mistake DNA)
+### Added & Changed
+- **Rust Timed Tactical Ladder & Telemetry Ingestion (`study_core` + `studio_ffi`):** Added [`tactics_rush.rs`](file:///H:/chessmasterystudio/crates/study_core/src/tactics_rush.rs) (`#![forbid(unsafe_code)]`) implementing `Rush3m` (`180s`), `Rush5m` (`300s`), and `Survival` (`3` strikes), compiling sorted difficulty ladders from `builtin_curriculum_modules()`, grading runs, scheduling FSRS v4.5 cards, emitting `StudyTelemetryEvent` records, and recomputing Mistake DNA profiles & review queues; exposed C-ABI & WASM endpoints in [`curriculum_service.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/curriculum_service.rs), [`ffi_exports.rs`](file:///H:/chessmasterystudio/crates/studio_ffi/src/ffi_exports.rs), and [`wasm_bridge.js`](file:///H:/chessmasterystudio/app/web/wasm_bridge.js).
+- **Flutter Timed Tactical Console & Board Integration:** Extended [`adaptive_models.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_models.dart), [`studio_bridge*.dart`](file:///H:/chessmasterystudio/app/lib/src/bridge/studio_bridge.dart), and [`adaptive_training_controller.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_training_controller.dart); created [`timed_tactical_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/timed_tactical_panel.dart) and wired the `Puzzle Rush / Survival` sub-tab (`adaptive_tab_timed_tactics`) and live `_adaptivePresentation` chessboard routing into [`adaptive_analytics_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/adaptive/adaptive_analytics_panel.dart) and [`studio_shell.dart`](file:///H:/chessmasterystudio/app/lib/src/ui/studio_shell.dart).
+- **15.1.1 Certification Polish:** Added full HTML entity escaping via `_escapeHtml` in [`certificate_exporter.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/certificate_exporter.dart), cleared active board presentation on `CertificationPanel._cancelExam()` in [`certification_panel.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/certification_panel.dart), and disposed idle practice `ExerciseSession`s when leaving `Practice & Checkpoint` in [`lesson_player_widget.dart`](file:///H:/chessmasterystudio/app/lib/src/curriculum/lesson_player_widget.dart).
+
+### Verified & Approved
+- Added 2 Rust tactical ladder/ingestion tests in [`tactics_rush.rs`](file:///H:/chessmasterystudio/crates/study_core/src/tactics_rush.rs) and 3 Flutter E2E/FSRS integration tests in [`timed_tactical_modes_test.dart`](file:///H:/chessmasterystudio/app/test/timed_tactical_modes_test.dart).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (`94` active passed, `0` failed, `1` ignored deep Perft benchmark), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), and rebuilt native `studio_ffi.dll` + `studio_ffi.wasm`.
+- `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`132/132` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+
+## [Stage 15 / Subphase 15.2.1] — Video Studio & Theme Debt Closure (Complete)
+### Added & Changed
+- **Video CPU Rasterizer 4-Style Parity ([video_cpu_rasterizer.dart](file:///H:/chessmasterystudio/app/lib/src/video/video_cpu_rasterizer.dart)):** Replaced the `minimalGeometric: bool` fork in `_drawPiece` with an exhaustive `switch (pieceStyle)` over all 4 `VectorPieceStyle` variants, factored `_drawClassicStauntonPiece`, implemented `_drawModernNeoPiece` chamfered geometric silhouettes, and added `_drawTournamentClubAccents` weighted pedestal rings and crest medallions matching [vector_piece_painter.dart](file:///H:/chessmasterystudio/app/lib/src/board/vector_piece_painter.dart).
+- **Lossless Theme Override Serialization ([board_theme.dart](file:///H:/chessmasterystudio/app/lib/src/board/board_theme.dart)):** Updated `BoardThemeRegistry.toOverrideMap` and `fromOverrideMap` to explicitly serialize and restore `'texture'` (`BoardSurfaceTexture`) and `'is_high_contrast'` (`bool`) with safe `base` defaults.
+
+### Verified & Approved
+- Added lossless `texture`/`isHighContrast` round-trip test in [theme_persistence_test.dart](file:///H:/chessmasterystudio/app/test/theme_persistence_test.dart) and 4-style pixel parity test in [video_frame_rasterizer_test.dart](file:///H:/chessmasterystudio/app/test/video_frame_rasterizer_test.dart).
+- `cargo fmt --all -- --check` (exit `0`), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`134/134` passed), `flutter build web --release` (`√ Built build\web`), and independent `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+## [Stage 16 / Subphase 16.1.1] — Antigravity IDE Multi-Agent Workspace Setup (Complete)
+### Added & Changed
+- **Multi-Agent Workspace Manifest & Contract ([workspace.json](file:///H:/chessmasterystudio/.antigravity/workspace.json), [engineering-contract.md](file:///H:/chessmasterystudio/.antigravity/contracts/engineering-contract.md)):** Defined the 11 specialist studio roles (`product-architect`, `chess-engine`, `learning-experience`, `ux-ui`, `frontend`, `backend`, `devops`, `qa`, `security`, `performance`, `release-management`), owned directories, legacy `.agents/agents/` aliases, and review pairings.
+- **Specialist Profiles, Skills & Workflows:** Added 11 agent specifications in `.antigravity/agents/`, 4 domain skills in `.antigravity/skills/` registered natively via [skills.json](file:///H:/chessmasterystudio/.agents/skills.json), 3 orchestration workflows in `.antigravity/workflows/`, and cross-references in [AGENTS.md](file:///H:/chessmasterystudio/AGENTS.md) and [AGENT_GUIDELINES.md](file:///H:/chessmasterystudio/AGENT_GUIDELINES.md).
+
+### Verified & Approved
+- Added schema and on-disk path validation test in [antigravity_workspace_config_test.dart](file:///H:/chessmasterystudio/app/test/antigravity_workspace_config_test.dart).
+- `cargo fmt --all -- --check` (exit `0`), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`135/135` passed), `flutter build web --release` (`√ Built build\web`), and independent `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+## [Stage 17 / Subphase 17.1.1] — GitHub Actions Manual Platform Matrix (Complete)
+### Added & Changed
+- **Manual Multi-Platform Dispatch & Metadata ([ci.yml](file:///H:/chessmasterystudio/.github/workflows/ci.yml), [release.yml](file:///H:/chessmasterystudio/.github/workflows/release.yml)):** Enabled `workflow_dispatch` builds for `all` or any single target (`windows`, `linux`, `macos`, `android`, `ios`, `web`) with `build_mode`, `arch`, `version_override`, and `generate_changelog`; added `prepare-release-metadata` emitting `BUILD_VERSION.json` and `CHANGELOG_GENERATED.md`, wired `--build-name`/`--build-number` across all targets, separated Web release archives from `chess-mastery-studio-web-site-*`, and enforced `permissions: contents: read` + `env:` script-injection hardening.
+- **Windows Installer & Docs ([chess_mastery_studio.iss](file:///H:/chessmasterystudio/packaging/windows/chess_mastery_studio.iss), [BUILD_AND_RELEASE.md](file:///H:/chessmasterystudio/BUILD_AND_RELEASE.md)):** Added checked-in Inno Setup installer definition alongside portable Windows ZIP + SHA-256 outputs and synchronized CI/release documentation.
+
+### Verified & Approved
+- Added YAML/matrix/permissions validation test in [github_workflows_validation_test.dart](file:///H:/chessmasterystudio/app/test/github_workflows_validation_test.dart).
+- `cargo fmt --all -- --check` (exit `0`), `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`136/136` passed), `flutter build web --release` (`√ Built build\web`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.
+
+## [v0.2.0 / Stage 17 / Subphase 17.1.2] — `v0.2.0` Release Provenance & Full Sign-Off (Complete)
+### Added & Changed
+- **Version Synchronization & Build Guide ([Cargo.toml](file:///H:/chessmasterystudio/Cargo.toml), [lib.rs](file:///H:/chessmasterystudio/crates/chess_core/src/lib.rs), [pubspec.yaml](file:///H:/chessmasterystudio/app/pubspec.yaml), [BUILD_AND_RELEASE.md](file:///H:/chessmasterystudio/BUILD_AND_RELEASE.md)):** Updated studio manifests and contract metadata cleanly to `0.2.0` (`0.2.0+2`, `0.2.0-stage17`).
+- **Cryptographic Provenance & Checksums ([SHA256SUMS.txt](file:///H:/chessmasterystudio/SHA256SUMS.txt), [RELEASE_PROVENANCE_v0.2.0.md](file:///H:/chessmasterystudio/docs/release/RELEASE_PROVENANCE_v0.2.0.md)):** Rebuilt fresh native DLL/staticlib, `wasm32` `studio_ffi.wasm`, and `v0.2.0+2` Web/PWA distribution bundle (`42` files), generating verified SHA-256 checksum manifests (`SHA256_MISMATCHES=0`) and honest six-platform provenance documentation.
+
+### Verified & Signed Off
+- **Rust & Perft:** `cargo fmt --all -- --check` (exit `0`), `cargo clippy --workspace --all-targets -- -D warnings` (exit `0`), `cargo test --workspace` (`94` active passed, `0` failed, `1` ignored Perft), and `cargo test -p chess_core --release -- --ignored perft` (`ok` in `33.71s`).
+- **Security & Licensing:** `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), `cargo audit` (`0` vulnerabilities across `16` crate dependencies), `0` GPL/AGPL dependencies in binaries, Stockfish strictly isolated per `ADR-0002`.
+- **Flutter E2E, Accessibility, Performance & Web Runtime:** `flutter analyze` (`No issues found!`), `flutter test -j 1 --reporter compact` (`136/136` passed), `flutter build web --release --build-name=0.2.0 --build-number=2`, HTTP `200` serving verified on `http://127.0.0.1:8765`, Node WASM `studio_ffi.wasm` execution verified (`134` exports / `68` `studio_wasm_*`), and independent `security-licensing-auditor` (`5a5f4b9c`) + `qa-reviewer` (`bea63454`) **`APPROVED`**.

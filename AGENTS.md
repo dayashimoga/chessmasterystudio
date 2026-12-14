@@ -18,6 +18,6 @@ All agents operating in `H:\chessmasterystudio` MUST follow these rules alongsid
 - Independent QA (`qa-reviewer` / `pawn-movement-verifier` / `security-licensing-auditor`) must verify chess core, pawn rules, engine honesty, and rendering changes—implementers must never be their own sole reviewer.
 - Never claim a test, build, or visual check passed without directly running it and observing output after the final edit.
 
-## 4. Workspace Skills & Specialist Definitions
-- Workspace skills live under `.agents/skills/<name>/SKILL.md`.
-- Specialist agent role definitions live under `.agents/agents/<role>.md`.
+## 4. Workspace Skills, Multi-Agent Config & Specialist Definitions
+- Authoritative Antigravity multi-agent suite lives under `.antigravity/` (`workspace.json`, `contracts/engineering-contract.md`, `agents/*.md`, `skills/*/SKILL.md`, `workflows/*.md`) and declares the 11 studio specialist profiles (`product-architect`, `chess-engine`, `learning-experience`, `ux-ui`, `frontend`, `backend`, `devops`, `qa`, `security`, `performance`, `release-management`).
+- Antigravity automatic skill/agent discovery also reads `.agents/` (`skills/*/SKILL.md`, `.agents/skills.json` registering `.antigravity/skills`, and legacy aliases under `.agents/agents/*.md`).

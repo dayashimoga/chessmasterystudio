@@ -1,0 +1,20 @@
+Third-Party Notice — Isolated Stockfish WebAssembly Engine (GPL-3.0)
+
+Component: stockfish@19.0.2 (Stockfish 19 Lite NNUE WASM)
+License: GNU General Public License v3.0 (see Copying.txt in this directory)
+Upstream JS Wrapper & WASM Build: https://github.com/nmrugg/stockfish.js
+Upstream Engine Source: https://github.com/official-stockfish/Stockfish
+NNUE Evaluation Network: nn-61e7af4bb97d (https://tests.stockfishchess.org/nns?network_name=nn-61e7af4bb97d)
+
+Architectural Boundary (ADR-0002, ADR-0004):
+These standalone JS + WASM worker artifacts run exclusively inside an isolated
+browser WebWorker communicating solely via asynchronous UCI text messages over
+postMessage (`app/web/stockfish_worker.js` / `engine_service_web.dart`). They are
+never statically or dynamically linked into any Rust crate or Flutter application
+module.
+
+Shipped File Checksums (SHA-256):
+- stockfish-19-lite.js:        C62ED7BFADFE35A86B2402DAE866F5E172FD4CF6847F13A2B90E5EF69B992B68
+- stockfish-19-lite.wasm:      DDF06CDAF0B8E35C11B40530E44DB96C2A99C9029C8D621DD9FCA97E4872770C
+- stockfish-19-lite-single.js: 2ECBA87750DC4DBD47085C1975610980F0CEDBA87EBAB2E47A91F43BA5C3404C
+- stockfish-19-lite-single.wasm: EE4F115BDB2D32CADF96CADA104A05B5EC257D7AD6F57582190B49BC71F096DE

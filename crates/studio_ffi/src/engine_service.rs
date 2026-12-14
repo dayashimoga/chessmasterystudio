@@ -8,11 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use analysis_core::{
-    build_grounded_fact_sheet, build_llm_coach_prompt, diagnose_candidate_move,
-    evaluate_gm_thinking_workflow, explain_position_with_adapter, select_builtin_sparring_move,
-    BuiltinSparringMove, BuiltinSparringRequest, CandidateMoveDiagnosis, CandidateMoveEvalInput,
-    CoachExplanationResponse, GmWorkflowInput, GmWorkflowReport, GroundedLlmPromptPayload,
-    GroundedPvSummary, OfflineGroundedCoach,
+    build_grounded_fact_sheet, build_llm_coach_prompt_for_persona, diagnose_candidate_move,
+    evaluate_gm_thinking_workflow, explain_position_with_persona, rank_candidate_moves,
+    select_builtin_sparring_move, BuiltinSparringMove, BuiltinSparringRequest,
+    CandidateMoveDiagnosis, CandidateMoveEvalInput, CoachExplanationResponse, CoachPersona,
+    GmWorkflowInput, GmWorkflowReport, GroundedLlmPromptPayload, GroundedPvSummary,
+    OfflineGroundedCoach, RankedCandidateMove,
 };
 use chess_core::GameSession;
 use engine_uci::{
@@ -559,6 +560,9 @@ pub struct ExplainPositionRequestDto {
     /// Optional coaching focus (`"overview"`, `"threats"`, `"plan"`, `"king_safety"`, etc.).
     #[serde(default)]
     pub focus_question: Option<String>,
+    /// Coaching persona (`"beginner"`, `"tactical"`, `"strategic"`, `"grandmaster"`).
+    #[serde(default)]
+    pub persona: CoachPersona,
 }
 
 /// Generates a verified offline/engine-grounded explanation via `analysis_core::OfflineGroundedCoach`.
@@ -573,11 +577,12 @@ pub fn handle_explain_position(payload_json: &str) -> String {
         }
     };
     let adapter = OfflineGroundedCoach;
-    match explain_position_with_adapter(
+    match explain_position_with_persona(
         &adapter,
         &req.fen,
         req.engine_name.as_deref(),
         &req.pv_lines,
+        req.persona,
         req.focus_question.as_deref(),
     ) {
         Ok(res) => serialize_envelope(BridgeEnvelope::success(res)),
@@ -666,6 +671,9 @@ pub struct BuildLlmPromptRequestDto {
     /// Optional already-verified candidate move diagnosis to embed in prompt context.
     #[serde(default)]
     pub candidate_diagnosis: Option<CandidateMoveDiagnosis>,
+    /// Active coaching persona (`"beginner"`, `"tactical"`, `"strategic"`, `"grandmaster"`).
+    #[serde(default)]
+    pub persona: CoachPersona,
 }
 
 /// Builds a sanitized, grounded LLM prompt envelope backed by Rust `analysis_core`.
@@ -688,8 +696,9 @@ pub fn handle_build_llm_coach_prompt(payload_json: &str) -> String {
             ));
         }
     };
-    let payload = build_llm_coach_prompt(
+    let payload = build_llm_coach_prompt_for_persona(
         &sheet,
+        req.persona,
         req.focus_question.as_deref(),
         req.candidate_diagnosis.as_ref(),
     );
@@ -756,5 +765,32 @@ pub fn handle_select_sparring_move(payload_json: &str) -> String {
     match select_builtin_sparring_move(&req) {
         Ok(picked) => serialize_envelope(BridgeEnvelope::success(picked)),
         Err(msg) => err_json::<BuiltinSparringMove>("SparringMoveFailed", msg),
+    }
+}
+
+/// Request payload for `handle_rank_candidate_moves`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RankCandidateMovesRequestDto {
+    /// Target FEN string to rank legal candidate moves for.
+    pub fen: String,
+    /// Optional genuine UCI/SAN Multi-PV first moves to prioritize at the top.
+    #[serde(default)]
+    pub engine_pv_moves: Vec<String>,
+}
+
+/// Formats canonical FIDE SAN and ranks all legal candidate moves via `analysis_core::rank_candidate_moves`.
+pub fn handle_rank_candidate_moves(payload_json: &str) -> String {
+    let req: RankCandidateMovesRequestDto = match serde_json::from_str(payload_json) {
+        Ok(r) => r,
+        Err(e) => {
+            return err_json::<Vec<RankedCandidateMove>>(
+                "InvalidPayload",
+                format!("Failed to parse rank_candidate_moves payload: {e}"),
+            );
+        }
+    };
+    match rank_candidate_moves(&req.fen, &req.engine_pv_moves) {
+        Ok(ranked) => serialize_envelope(BridgeEnvelope::success(ranked)),
+        Err(msg) => err_json::<Vec<RankedCandidateMove>>("RankCandidateMovesFailed", msg),
     }
 }

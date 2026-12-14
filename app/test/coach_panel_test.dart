@@ -112,12 +112,14 @@ class _CustomTestCoachAdapter implements CoachAdapter {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     final CoachExplanationDto base = await _bridge.explainPosition(
       fen: fen,
       engineName: engineName,
       pvLines: pvLines,
       focusQuestion: focusQuestion,
+      persona: persona,
     );
     return CoachExplanationDto(
       providerId: providerId,
@@ -130,6 +132,8 @@ class _CustomTestCoachAdapter implements CoachAdapter {
       engineNotes: base.engineNotes,
       highlightedSquares: base.highlightedSquares,
       factSheet: base.factSheet,
+      persona: persona,
+      visualArrows: base.visualArrows,
     );
   }
 }
@@ -497,7 +501,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey<String>('inspector_tab_coach')));
         await tester.pump();
 
-        // Select f3e5 (knight walks onto pawn-attacked e5) and run Diagnose
+        // Select f3e5 (knight walks onto pawn-attacked e5) in SAN and run Diagnose
         final Finder dropdown = find.byKey(
           const ValueKey<String>('coach_candidate_dropdown'),
         );
@@ -505,7 +509,7 @@ void main() {
         await tester.pump();
         await tester.tap(dropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('f3 -> e5').last);
+        await tester.tap(find.text('Ne5').last);
         await tester.pumpAndSettle();
 
         final Finder diagnoseBtn = find.byKey(
@@ -728,6 +732,244 @@ void main() {
 
         expect(controller.lastTransition?.san, 'g6');
         expect(controller.snapshot?.sideToMove, ChessColorDto.white);
+      },
+    );
+
+    testWidgets(
+      'Subphase 13.2.1 displays ranked SAN candidates without raw coordinates and auto-clears coach arrows on board move',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final GameSessionController controller = GameSessionController(
+          bridge: bridge,
+        );
+        await tester.runAsync(() => controller.initialize());
+        addTearDown(controller.dispose);
+
+        final EngineController engineController = EngineController(
+          service: _StubCoachEngineService(),
+          studioBridge: bridge,
+        );
+        addTearDown(engineController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StudioShell(
+                bridge: bridge,
+                controller: controller,
+                engineController: engineController,
+                initialTheme: BoardThemePreset.classic,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('inspector_tab_coach')));
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+
+        // Zero raw coordinate strings anywhere in Coach candidate chips or dropdown.
+        expect(find.textContaining('P:a2->a3'), findsNothing);
+        expect(find.textContaining('PAWN a2 -> a3'), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('coach_quick_diag_a2a3')),
+          findsNothing,
+        );
+
+        // Quick candidate chips use crisp SAN prioritized by chess heuristics (e.g., e4).
+        final Finder quickE4 = find.byKey(
+          const ValueKey<String>('coach_quick_diag_e2e4'),
+        );
+        expect(quickE4, findsOneWidget);
+        expect(
+          find.descendant(of: quickE4, matching: find.text('e4')),
+          findsOneWidget,
+        );
+
+        // Diagnosing e4 draws a Coach arrow onto the board.
+        await tester.ensureVisible(quickE4);
+        await tester.pump();
+        await tester.runAsync(() async {
+          await tester.tap(quickE4);
+        });
+        await tester.pumpAndSettle();
+
+        final ChessBoardView boardWithArrow = tester.widget<ChessBoardView>(
+          find.byType(ChessBoardView),
+        );
+        expect(boardWithArrow.arrows, isNotEmpty);
+
+        // Advancing board FEN/epoch auto-clears stale _coachArrows immediately.
+        await tester.runAsync(() => controller.submitMove('e2', 'e4'));
+        await tester.pumpAndSettle();
+
+        final ChessBoardView boardAfterMove = tester.widget<ChessBoardView>(
+          find.byType(ChessBoardView),
+        );
+        expect(boardAfterMove.arrows, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'Subphase 13.2.1 ranks promotion candidates cleanly across Rust FFI and UI',
+      (WidgetTester tester) async {
+        const String promoFen = '4k3/1P6/8/8/8/8/8/4K3 w - - 0 1';
+        final List<RankedCandidateMoveDto> ranked = await tester.runAsync(
+          () => bridge.rankCandidateMoves(fen: promoFen),
+        ) as List<RankedCandidateMoveDto>;
+        expect(ranked, isNotEmpty);
+        final RankedCandidateMoveDto? promoQueen = ranked
+            .cast<RankedCandidateMoveDto?>()
+            .firstWhere(
+              (RankedCandidateMoveDto? m) => m?.uci == 'b7b8q',
+              orElse: () => null,
+            );
+        expect(promoQueen, isNotNull);
+        expect(promoQueen!.promotion, PieceKindDto.queen);
+        expect(promoQueen.san, startsWith('b8=Q'));
+
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final GameSessionController controller = GameSessionController(
+          bridge: bridge,
+        );
+        await tester.runAsync(() => controller.initialize(fen: promoFen));
+        addTearDown(controller.dispose);
+
+        final EngineController engineController = EngineController(
+          service: _StubCoachEngineService(),
+          studioBridge: bridge,
+        );
+        addTearDown(engineController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StudioShell(
+                bridge: bridge,
+                controller: controller,
+                engineController: engineController,
+                initialTheme: BoardThemePreset.classic,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('inspector_tab_coach')));
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+
+        final Finder quickPromo = find.byKey(
+          const ValueKey<String>('coach_quick_diag_b7b8q'),
+        );
+        expect(quickPromo, findsOneWidget);
+        expect(
+          find.descendant(
+            of: quickPromo,
+            matching: find.textContaining('b8=Q'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Subphase 14.2.1 switches across 4 Coach Personas with distinct advice and visual board arrows',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const String richFen =
+            'r3k2r/ppp2ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/R1BQK2R b KQkq - 0 1';
+
+        final GameSessionController controller = GameSessionController(
+          bridge: bridge,
+        );
+        await tester.runAsync(() => controller.initialize(fen: richFen));
+        addTearDown(controller.dispose);
+
+        final _StubCoachEngineService engineService = _StubCoachEngineService();
+        final EngineController engineController = EngineController(
+          service: engineService,
+          studioBridge: bridge,
+        );
+        addTearDown(engineController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StudioShell(
+                bridge: bridge,
+                controller: controller,
+                engineController: engineController,
+                initialTheme: BoardThemePreset.classic,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('inspector_tab_coach')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('coach_persona_selector')),
+          findsOneWidget,
+        );
+
+        final List<String> capturedSummaries = <String>[];
+        for (final CoachPersonaDto persona in CoachPersonaDto.values) {
+          final Finder chip = find.byKey(
+            ValueKey<String>('coach_persona_${persona.wireName}'),
+          );
+          await tester.ensureVisible(chip);
+          await tester.pump();
+          await tester.runAsync(() async {
+            await tester.tap(chip);
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          });
+          await tester.pumpAndSettle();
+
+          final Text summaryWidget = tester.widget<Text>(
+            find.byKey(const ValueKey<String>('coach_summary_text')),
+          );
+          capturedSummaries.add(summaryWidget.data ?? '');
+          expect(summaryWidget.data, contains('${persona.displayName} Coach'));
+          expect(
+            find.byKey(const ValueKey<String>('coach_persona_badge')),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Structural Facts Only (Engine Unavailable)'),
+            findsOneWidget,
+          );
+
+          final ChessBoardView board = tester.widget<ChessBoardView>(
+            find.byType(ChessBoardView),
+          );
+          expect(board.arrows, isNotEmpty);
+        }
+
+        expect(capturedSummaries.toSet().length, 4);
+
+        // Switching the board position via a legal move automatically clears Coach arrows.
+        await tester.runAsync(() async {
+          await controller.submitMove('a7', 'a6');
+        });
+        await tester.pumpAndSettle();
+        final ChessBoardView boardAfterMove = tester.widget<ChessBoardView>(
+          find.byType(ChessBoardView),
+        );
+        expect(boardAfterMove.arrows, isEmpty);
       },
     );
   });

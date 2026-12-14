@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 
 import '../adaptive/adaptive_models.dart';
+import '../curriculum/curriculum_models.dart';
 import '../engine/engine_models.dart';
 import '../onboarding/onboarding_models.dart';
 import '../openings/master_games_models.dart';
@@ -748,6 +749,38 @@ class StudioDatabase extends GeneratedDatabase {
     await _writeSettingsPayload(
       'completed_modules',
       <String, dynamic>{'module_ids': moduleIds},
+    );
+  }
+
+  Future<List<MasteryCertificateDto>> loadMasteryCertificates() async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      return List<MasteryCertificateDto>.unmodifiable(ws.masteryCertificates);
+    }
+    final Map<String, dynamic>? payload =
+        await _readSettingsPayload('mastery_certificates');
+    final Object? raw = payload?['certificates'];
+    if (raw is! List<dynamic>) return const <MasteryCertificateDto>[];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(MasteryCertificateDto.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<void> saveMasteryCertificates(
+    List<MasteryCertificateDto> certificates,
+  ) async {
+    final WebStoreBackend? ws = _webStore;
+    if (ws != null) {
+      ws.masteryCertificates = certificates.toList(growable: true);
+      ws.persist();
+      return;
+    }
+    await _writeSettingsPayload(
+      'mastery_certificates',
+      <String, dynamic>{
+        'certificates': certificates.map((c) => c.toJson()).toList(),
+      },
     );
   }
 

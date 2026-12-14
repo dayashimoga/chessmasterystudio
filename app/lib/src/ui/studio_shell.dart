@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import 'workspace_window_helper.dart';
+export 'workspace_window_helper.dart' show StudioWindowRole;
 
 import '../adaptive/adaptive_analytics_panel.dart';
 import '../adaptive/adaptive_models.dart';
@@ -110,6 +114,7 @@ class StudioShell extends StatefulWidget {
     this.initialAnimationSpeed = AnimationSpeedPreset.normal,
     this.initialVisualClarity = false,
     this.showOnboardingOnLaunch,
+    this.initialWindowRole,
   });
 
   final StudioBridge? bridge;
@@ -137,6 +142,7 @@ class StudioShell extends StatefulWidget {
   final AnimationSpeedPreset initialAnimationSpeed;
   final bool initialVisualClarity;
   final bool? showOnboardingOnLaunch;
+  final StudioWindowRole? initialWindowRole;
 
   @override
   State<StudioShell> createState() => _StudioShellState();
@@ -176,6 +182,19 @@ class _StudioShellState extends State<StudioShell> {
   bool _showingEngineManager = false;
   bool _showingWorkspaceHub = false;
   bool _fullscreenBoardMode = false;
+  bool _detachedWorkspaceMode = false;
+  bool _detachedWorkspaceMinimized = false;
+  Offset? _detachedWindowOffset;
+  Size _detachedWindowSize = const Size(430, 560);
+  double? _desktopPanelFraction;
+  double? _tabletPanelFraction;
+  bool _draggingSplitDivider = false;
+  late StudioWindowRole _windowRole;
+  String? _companionInitialFen;
+  late final String _windowSyncSenderId = 'shell_${identityHashCode(this)}';
+  String? _lastBroadcastFen;
+  void Function()? _windowSyncUnsub;
+  bool _autoWebEngineAttempted = false;
   bool _blindfoldHidePieces = false;
   bool _perspective3dMode = false;
   final Map<String, double> _workspaceScrollOffsets = <String, double>{};
@@ -230,6 +249,7 @@ class _StudioShellState extends State<StudioShell> {
     _showingPerformance3d = false;
     _showingEngineManager = false;
     _showingWorkspaceHub = false;
+    _adaptivePresentation = null;
   }
 
   final FocusNode _boardFocusNode = FocusNode(debugLabel: 'chess_board_focus');
@@ -268,8 +288,11 @@ class _StudioShellState extends State<StudioShell> {
   bool _curriculumLoading = false;
   String? _curriculumError;
   LessonBoardPresentation? _lessonPresentation;
+  LessonBoardPresentation? _adaptivePresentation;
   String? _requestedLessonModuleId;
   List<BoardArrowSpec> _coachArrows = const <BoardArrowSpec>[];
+  String? _lastCoachArrowsFen;
+  int? _lastCoachArrowsEpoch;
 
   GameSessionController? get _activeController =>
       widget.controller ?? _ownedController;
@@ -803,6 +826,9 @@ class _StudioShellState extends State<StudioShell> {
   @override
   void initState() {
     super.initState();
+    final WorkspaceWindowConfig winCfg = readInitialWorkspaceWindowConfig();
+    _windowRole = widget.initialWindowRole ?? winCfg.role;
+    _companionInitialFen = winCfg.initialFen;
     _ownedSoundService ??= widget.soundService == null
         ? BoardSoundService()
         : null;
@@ -821,8 +847,37 @@ class _StudioShellState extends State<StudioShell> {
     if (widget.database != null && widget.engineController == null) {
       unawaited(_engineController.loadSavedConfig());
     }
+    _windowSyncUnsub = subscribeCompanionFen(_handleCompanionFenSync);
     unawaited(_loadOnboardingPreference());
     _initSession();
+  }
+
+  @override
+  void didUpdateWidget(covariant StudioShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialWindowRole != null &&
+        widget.initialWindowRole != oldWidget.initialWindowRole) {
+      _windowRole = widget.initialWindowRole!;
+      _fullscreenBoardMode = false;
+      _detachedWorkspaceMode = false;
+    }
+    if (widget.initialSnapshot?.fen != oldWidget.initialSnapshot?.fen) {
+      _coachArrows = const <BoardArrowSpec>[];
+      _lastCoachArrowsFen = widget.initialSnapshot?.fen;
+      _lastCoachArrowsEpoch = widget.initialSnapshot?.epoch;
+    }
+  }
+
+  Future<void> _handleCompanionFenSync(String fen, String senderId) async {
+    if (!mounted || senderId == _windowSyncSenderId) return;
+    final String cleanFen = fen.trim();
+    if (cleanFen.isEmpty || cleanFen == _snapshot?.fen) return;
+    final GameSessionController? ctrl = _activeController;
+    if (ctrl == null) return;
+    _lastBroadcastFen = cleanFen;
+    try {
+      await ctrl.initialize(fen: cleanFen);
+    } catch (_) {}
   }
 
   Future<void> _initSession() async {
@@ -856,6 +911,7 @@ class _StudioShellState extends State<StudioShell> {
         }
       }
       _scheduleEngineForCurrentSnapshot();
+      unawaited(_autoConnectWebEngine());
       await _refreshXrayForSnapshot();
       await _refreshComparisonForSnapshot();
       return;
@@ -878,8 +934,9 @@ class _StudioShellState extends State<StudioShell> {
           studioBridge: bridge,
         )..addListener(_onServiceChanged);
       }
-      await controller.initialize();
+      await controller.initialize(fen: _companionInitialFen);
       _scheduleEngineForCurrentSnapshot();
+      unawaited(_autoConnectWebEngine());
       await _refreshXrayForSnapshot();
       await _refreshComparisonForSnapshot();
     } catch (error) {
@@ -897,6 +954,24 @@ class _StudioShellState extends State<StudioShell> {
     }
   }
 
+  Future<void> _autoConnectWebEngine() async {
+    if (!kIsWeb ||
+        _autoWebEngineAttempted ||
+        widget.engineController != null ||
+        widget.initialSnapshot != null) {
+      return;
+    }
+    _autoWebEngineAttempted = true;
+    if (widget.database != null) {
+      await _engineController.loadSavedConfig();
+    }
+    if (!mounted || _engineController.isAvailable) return;
+    final bool ok = await _engineController.connect();
+    if (ok && mounted) {
+      _scheduleEngineForCurrentSnapshot();
+    }
+  }
+
   void _onControllerChanged() {
     final GameSessionController? ctrl = _activeController;
     final CommittedTransitionDto? tr = (ctrl?.preview.isActive ?? false)
@@ -907,6 +982,16 @@ class _StudioShellState extends State<StudioShell> {
     } else if (tr.epoch != _lastSoundEpoch) {
       _lastSoundEpoch = tr.epoch;
       _soundService.playTransition(tr);
+    }
+    final BoardSnapshotDto? snap = _snapshot;
+    if (snap?.fen != _lastCoachArrowsFen || snap?.epoch != _lastCoachArrowsEpoch) {
+      _lastCoachArrowsFen = snap?.fen;
+      _lastCoachArrowsEpoch = snap?.epoch;
+      _coachArrows = const <BoardArrowSpec>[];
+    }
+    if (snap != null && snap.fen != _lastBroadcastFen) {
+      _lastBroadcastFen = snap.fen;
+      broadcastCompanionFen(snap.fen, _windowSyncSenderId);
     }
     _scheduleEngineForCurrentSnapshot();
     _refreshXrayForSnapshot();
@@ -1129,6 +1214,9 @@ class _StudioShellState extends State<StudioShell> {
         _xrayReport = report;
         _lastXrayFen = requestedFen;
         _highlightedSquares = const <String>{};
+        _coachArrows = const <BoardArrowSpec>[];
+        _lastCoachArrowsFen = requestedFen;
+        _lastCoachArrowsEpoch = snap.epoch;
       });
     } catch (_) {
       // Preserve existing board view if bridge isn't ready.
@@ -1153,6 +1241,7 @@ class _StudioShellState extends State<StudioShell> {
         sessionId: sid,
         stateEpoch: snap.epoch,
         fen: snap.fen,
+        limit: kIsWeb ? const MoveTimeLimitDto(750) : const DepthLimitDto(14),
       );
     }
   }
@@ -1204,6 +1293,8 @@ class _StudioShellState extends State<StudioShell> {
     _ownedThemeController?.removeListener(_onThemeControllerChanged);
     _ownedThemeController?.dispose();
     _ownedFrameMonitor?.dispose();
+    _windowSyncUnsub?.call();
+    _windowSyncUnsub = null;
     _boardFocusNode.dispose();
     _quickMoveFocusNode.dispose();
     _quickMoveController.dispose();
@@ -1407,18 +1498,113 @@ class _StudioShellState extends State<StudioShell> {
       _visualClarityMode = next;
       if (next) {
         _fullscreenBoardMode = false;
+        _detachedWorkspaceMode = false;
       }
     });
     unawaited(_themeController.setVisualClarityMode(next));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _boardFocusNode.requestFocus();
+    });
   }
 
   void _toggleFullscreenBoard() {
     setState(() {
       _fullscreenBoardMode = !_fullscreenBoardMode;
-      if (_fullscreenBoardMode && _visualClarityMode) {
-        _visualClarityMode = false;
-        unawaited(_themeController.setVisualClarityMode(false));
+      if (_fullscreenBoardMode) {
+        _detachedWorkspaceMode = false;
+        if (_visualClarityMode) {
+          _visualClarityMode = false;
+          unawaited(_themeController.setVisualClarityMode(false));
+        }
       }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _boardFocusNode.requestFocus();
+    });
+  }
+
+  void _toggleDetachedWorkspace() {
+    setState(() {
+      _detachedWorkspaceMode = !_detachedWorkspaceMode;
+      _detachedWorkspaceMinimized = false;
+      if (_detachedWorkspaceMode) {
+        _fullscreenBoardMode = false;
+        _windowRole = StudioWindowRole.studio;
+        if (_visualClarityMode) {
+          _visualClarityMode = false;
+          unawaited(_themeController.setVisualClarityMode(false));
+        }
+      }
+    });
+  }
+
+  void _resetSplitPaneFraction() {
+    setState(() {
+      _desktopPanelFraction = null;
+      _tabletPanelFraction = null;
+      _draggingSplitDivider = false;
+    });
+  }
+
+  void _handleWorkspaceLayoutSelection(String choice) {
+    switch (choice) {
+      case 'split_default':
+        setState(() {
+          _windowRole = StudioWindowRole.studio;
+          _fullscreenBoardMode = false;
+          _detachedWorkspaceMode = false;
+          _desktopPanelFraction = null;
+          _tabletPanelFraction = null;
+        });
+      case 'split_compact':
+        setState(() {
+          _windowRole = StudioWindowRole.studio;
+          _fullscreenBoardMode = false;
+          _detachedWorkspaceMode = false;
+          _desktopPanelFraction = 0.32;
+          _tabletPanelFraction = 0.34;
+        });
+      case 'split_wide':
+        setState(() {
+          _windowRole = StudioWindowRole.studio;
+          _fullscreenBoardMode = false;
+          _detachedWorkspaceMode = false;
+          _desktopPanelFraction = 0.54;
+          _tabletPanelFraction = 0.52;
+        });
+      case 'detach_floating':
+        _toggleDetachedWorkspace();
+      case 'popout_inspector':
+        _launchCompanionWindow(StudioWindowRole.inspectorOnly);
+      case 'popout_board':
+        _launchCompanionWindow(StudioWindowRole.boardOnly);
+      case 'fullscreen':
+        _toggleFullscreenBoard();
+    }
+  }
+
+  void _launchCompanionWindow(StudioWindowRole role) {
+    final String? fen = _snapshot?.fen;
+    if (supportsBrowserPopoutWindow) {
+      final bool opened = openBrowserCompanionWindow(role: role, fen: fen);
+      if (opened) {
+        setState(() {
+          if (role == StudioWindowRole.inspectorOnly) {
+            _windowRole = StudioWindowRole.boardOnly;
+          }
+          _actionFeedback =
+              'Companion window launched for second display (live synced).';
+        });
+        return;
+      }
+    }
+    setState(() {
+      _fullscreenBoardMode = false;
+      _detachedWorkspaceMode = true;
+      _detachedWorkspaceMinimized = false;
+      _actionFeedback = role == StudioWindowRole.inspectorOnly
+          ? 'Browser popup blocked or desktop host: switched to Detached Floating Workspace.'
+          : 'Switched to Detached Multi-Pane Overlay.';
     });
   }
 
@@ -1431,6 +1617,20 @@ class _StudioShellState extends State<StudioShell> {
     }
     if (event.logicalKey == LogicalKeyboardKey.keyF) {
       _toggleFullscreenBoard();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        (_fullscreenBoardMode ||
+            _visualClarityMode ||
+            _detachedWorkspaceMode)) {
+      setState(() {
+        _fullscreenBoardMode = false;
+        _detachedWorkspaceMode = false;
+        if (_visualClarityMode) {
+          _visualClarityMode = false;
+          unawaited(_themeController.setVisualClarityMode(false));
+        }
+      });
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -1453,19 +1653,51 @@ class _StudioShellState extends State<StudioShell> {
       data: materialTheme,
       child: Focus(
         onKeyEvent: _handleShellKeyEvent,
-        child: Scaffold(
-          backgroundColor: theme.workspaceBackground,
-          appBar: (_visualClarityMode || _fullscreenBoardMode)
-              ? null
-              : AppBar(
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints shellConstraints) {
+            final bool isWideShell = shellConstraints.maxWidth >= 600.0;
+            return Scaffold(
+              backgroundColor: theme.workspaceBackground,
+              appBar: (_visualClarityMode || _fullscreenBoardMode)
+                  ? null
+                  : AppBar(
                   backgroundColor: theme.panelSurface,
                   foregroundColor: theme.panelText,
                   elevation: 0,
-                  title: const Text(
-                    'Chess Mastery Studio',
+                  titleSpacing: 12,
+                  title: Text(
+                    switch (_windowRole) {
+                      StudioWindowRole.boardOnly =>
+                        'Chess Mastery Studio — Board Window',
+                      StudioWindowRole.inspectorOnly =>
+                        'Chess Mastery Studio — Workspace Window',
+                      StudioWindowRole.studio => 'Chess Mastery Studio',
+                    },
                     overflow: TextOverflow.ellipsis,
                   ),
                   actions: <Widget>[
+                    if (_windowRole != StudioWindowRole.studio)
+                      IconButton(
+                        key: const ValueKey<String>(
+                          'restore_studio_window_button',
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        padding: const EdgeInsets.all(8),
+                        tooltip: 'Dock Back to Split Studio',
+                        onPressed: () => setState(() {
+                          _windowRole = StudioWindowRole.studio;
+                        }),
+                        icon: Icon(
+                          Icons.view_column_rounded,
+                          color: theme.previewBorder,
+                        ),
+                      ),
                     IconButton(
                       key: const ValueKey<String>(
                         'quick_theme_picker_button',
@@ -1473,6 +1705,9 @@ class _StudioShellState extends State<StudioShell> {
                       constraints: const BoxConstraints(
                         minWidth: 44,
                         minHeight: 44,
+                      ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       padding: const EdgeInsets.all(8),
                       tooltip: 'Quick Board Theme & Piece Style (36 Themes)',
@@ -1489,6 +1724,9 @@ class _StudioShellState extends State<StudioShell> {
                       constraints: const BoxConstraints(
                         minWidth: 44,
                         minHeight: 44,
+                      ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       padding: const EdgeInsets.all(8),
                       tooltip: 'Workspace Hub — All Studios',
@@ -1508,6 +1746,9 @@ class _StudioShellState extends State<StudioShell> {
                         minWidth: 44,
                         minHeight: 44,
                       ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       padding: const EdgeInsets.all(8),
                       tooltip: _engineController.isAvailable
                           ? 'Engine Online — Open Engine Manager'
@@ -1520,11 +1761,95 @@ class _StudioShellState extends State<StudioShell> {
                             : theme.panelText,
                       ),
                     ),
+                    if (_windowRole == StudioWindowRole.studio &&
+                        isWideShell) ...<Widget>[
+                      IconButton(
+                        key: const ValueKey<String>('detach_workspace_button'),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        padding: const EdgeInsets.all(8),
+                        tooltip: _detachedWorkspaceMode
+                            ? 'Dock Workspace Panel (Esc)'
+                            : 'Detach Floating Workspace Panel',
+                        onPressed: _toggleDetachedWorkspace,
+                        icon: Icon(
+                          _detachedWorkspaceMode
+                              ? Icons.dock_rounded
+                              : Icons.picture_in_picture_alt_rounded,
+                          color: _detachedWorkspaceMode
+                              ? theme.previewBorder
+                              : theme.panelText,
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        key: const ValueKey<String>(
+                          'workspace_layout_menu_button',
+                        ),
+                        tooltip: 'Split-Pane & Multi-Monitor Layouts',
+                        padding: const EdgeInsets.all(8),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: Icon(
+                          Icons.view_sidebar_outlined,
+                          color: (_desktopPanelFraction != null ||
+                                  _tabletPanelFraction != null)
+                              ? theme.previewBorder
+                              : theme.panelText,
+                        ),
+                        onSelected: _handleWorkspaceLayoutSelection,
+                        itemBuilder: (BuildContext context) =>
+                            <PopupMenuEntry<String>>[
+                          const PopupMenuItem<String>(
+                            value: 'split_default',
+                            child: Text('Split Studio: Balanced (Reset)'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'split_compact',
+                            child: Text('Split Studio: Focus Board (32% Panel)'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'split_wide',
+                            child: Text('Split Studio: Wide Workspace (54% Panel)'),
+                          ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem<String>(
+                            value: 'detach_floating',
+                            child: Text(
+                              _detachedWorkspaceMode
+                                  ? 'Dock Floating Panel'
+                                  : 'Detach Floating Workspace Panel',
+                            ),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'popout_inspector',
+                            child: Text('Pop Out Workspace (Second Monitor)'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'popout_board',
+                            child: Text('Pop Out Companion Board Window'),
+                          ),
+                          const PopupMenuItem<String>(
+                            value: 'fullscreen',
+                            child: Text('Fullscreen Board (F)'),
+                          ),
+                        ],
+                      ),
+                    ],
                     IconButton(
                       key: const ValueKey<String>('fullscreen_board_toggle'),
                       constraints: const BoxConstraints(
                         minWidth: 44,
                         minHeight: 44,
+                      ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       padding: const EdgeInsets.all(8),
                       tooltip: 'Fullscreen Board (F)',
@@ -1537,6 +1862,9 @@ class _StudioShellState extends State<StudioShell> {
                         minWidth: 44,
                         minHeight: 44,
                       ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       padding: const EdgeInsets.all(8),
                       tooltip: 'Visual Clarity Mode (V)',
                       onPressed: _toggleVisualClarity,
@@ -1547,6 +1875,9 @@ class _StudioShellState extends State<StudioShell> {
                       constraints: const BoxConstraints(
                         minWidth: 44,
                         minHeight: 44,
+                      ),
+                      style: const ButtonStyle(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       padding: const EdgeInsets.all(8),
                       tooltip: _flipped
@@ -1559,21 +1890,31 @@ class _StudioShellState extends State<StudioShell> {
                       },
                       icon: const Icon(Icons.swap_vert_rounded),
                     ),
+                    const SizedBox(width: 8),
                   ],
                 ),
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final StudioBreakpoint breakpoint = StudioBreakpoint.fromWidth(
-                  constraints.maxWidth,
+                  body: SafeArea(
+                    child: LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) {
+                        final StudioBreakpoint breakpoint =
+                            StudioBreakpoint.fromWidth(
+                          constraints.maxWidth,
+                        );
+                        return _buildBody(
+                          context,
+                          constraints,
+                          breakpoint,
+                          theme,
+                        );
+                      },
+                    ),
+                  ),
                 );
-                return _buildBody(context, constraints, breakpoint, theme);
               },
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 
   Widget _buildBody(
@@ -1646,6 +1987,18 @@ class _StudioShellState extends State<StudioShell> {
 
     if (_fullscreenBoardMode) {
       return _buildFullscreenBoardLayout(constraints, theme, snapshot);
+    }
+
+    if (_windowRole == StudioWindowRole.boardOnly) {
+      return _buildCompanionBoardOnlyLayout(constraints, theme, snapshot);
+    }
+
+    if (_windowRole == StudioWindowRole.inspectorOnly) {
+      return _buildCompanionInspectorOnlyLayout(constraints, theme, snapshot);
+    }
+
+    if (_detachedWorkspaceMode && breakpoint != StudioBreakpoint.mobile) {
+      return _buildDetachedWorkspaceLayout(constraints, theme, snapshot);
     }
 
     switch (breakpoint) {
@@ -2031,7 +2384,10 @@ class _StudioShellState extends State<StudioShell> {
     BoardSnapshotDto snapshot,
     bool hasSession,
   ) {
-    final List<Widget> tabButtons = _buildInspectorTabButtons(hasSession);
+    final List<Widget> navItems = _buildUnifiedPrimaryNavItems(
+      theme,
+      hasSession,
+    );
     return Container(
       key: const ValueKey<String>('mobile_workspace_container'),
       padding: const EdgeInsets.all(12),
@@ -2043,16 +2399,15 @@ class _StudioShellState extends State<StudioShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _buildQuickLaunchBar(theme),
-          const SizedBox(height: 8),
           SingleChildScrollView(
             key: const ValueKey<String>('mobile_pinned_tab_strip'),
             scrollDirection: Axis.horizontal,
             child: Row(
+              key: const ValueKey<String>('primary_nav_bar'),
               children: <Widget>[
-                for (int i = 0; i < tabButtons.length; i++) ...<Widget>[
+                for (int i = 0; i < navItems.length; i++) ...<Widget>[
                   if (i > 0) const SizedBox(width: 8),
-                  tabButtons[i],
+                  navItems[i],
                 ],
               ],
             ),
@@ -2069,6 +2424,353 @@ class _StudioShellState extends State<StudioShell> {
     );
   }
 
+  Widget _buildVerticalSplitDivider({
+    required double width,
+    required double availableSpan,
+    required StudioBoardTheme theme,
+    required String keyPrefix,
+    required void Function(double deltaPanelFraction) onDeltaFraction,
+  }) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: Semantics(
+        label: 'Drag to resize chessboard and workspace panels, double-tap to reset',
+        slider: true,
+        child: GestureDetector(
+          key: ValueKey<String>('${keyPrefix}_split_divider'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) =>
+              setState(() => _draggingSplitDivider = true),
+          onHorizontalDragEnd: (_) =>
+              setState(() => _draggingSplitDivider = false),
+          onHorizontalDragCancel: () =>
+              setState(() => _draggingSplitDivider = false),
+          onHorizontalDragUpdate: (DragUpdateDetails details) {
+            if (availableSpan <= 0) return;
+            onDeltaFraction(-details.delta.dx / availableSpan);
+          },
+          onDoubleTap: _resetSplitPaneFraction,
+          child: SizedBox(
+            width: width,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: _draggingSplitDivider ? 5 : 4,
+                height: _draggingSplitDivider ? 68 : 52,
+                decoration: BoxDecoration(
+                  color: _draggingSplitDivider
+                      ? theme.previewBorder
+                      : theme.panelText.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompanionBoardOnlyLayout(
+    BoxConstraints constraints,
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+  ) {
+    final PlayModeController? play = _playController;
+    final bool showClock =
+        play != null && play.isPlayingGame && play.clock.isTimed;
+    return Padding(
+      key: const ValueKey<String>('studio_companion_board_view'),
+      padding: const EdgeInsets.all(16),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints inner) {
+          final double clockReserve = showClock ? 58.0 : 0.0;
+          const double evalReserve = 40.0;
+          final double boardExtent = math.max(
+            200.0,
+            math.min(inner.maxWidth - evalReserve, inner.maxHeight - clockReserve),
+          );
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (showClock) ...<Widget>[
+                  SizedBox(
+                    width: boardExtent + 38,
+                    child: PlayClockBar(
+                      clock: play.clock,
+                      humanColor: play.humanColor,
+                      theme: theme,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: <Widget>[
+                    SizedBox(
+                      height: boardExtent,
+                      child: EvalBarWidget(
+                        evaluation: _engineController.latestEvaluation,
+                        status: _engineController.status,
+                        theme: theme,
+                        flipped: _flipped,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox.square(
+                      dimension: boardExtent,
+                      child: _buildBoard(theme, snapshot),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCompanionInspectorOnlyLayout(
+    BoxConstraints constraints,
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+  ) {
+    return Padding(
+      key: const ValueKey<String>('studio_companion_inspector_view'),
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: _buildSideInspectorPanel(
+            theme,
+            snapshot,
+            scrollPrefix: 'companion',
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetachedWorkspaceLayout(
+    BoxConstraints constraints,
+    StudioBoardTheme theme,
+    BoardSnapshotDto snapshot,
+  ) {
+    final double maxW = math.max(320.0, constraints.maxWidth - 24.0);
+    final double maxH = math.max(240.0, constraints.maxHeight - 24.0);
+    final double targetW = _detachedWindowSize.width.clamp(320.0, maxW);
+    final double targetH = _detachedWorkspaceMinimized
+        ? 46.0
+        : _detachedWindowSize.height.clamp(240.0, maxH);
+    final Offset defaultOrigin = Offset(
+      math.max(12.0, constraints.maxWidth - targetW - 16.0),
+      16.0,
+    );
+    final Offset rawOffset = _detachedWindowOffset ?? defaultOrigin;
+    final double safeLeft = rawOffset.dx.clamp(
+      8.0,
+      math.max(8.0, constraints.maxWidth - targetW - 8.0),
+    );
+    final double safeTop = rawOffset.dy.clamp(
+      8.0,
+      math.max(8.0, constraints.maxHeight - targetH - 8.0),
+    );
+
+    return Stack(
+      key: const ValueKey<String>('studio_layout_detached'),
+      children: <Widget>[
+        _buildCompanionBoardOnlyLayout(constraints, theme, snapshot),
+        Positioned(
+          left: safeLeft,
+          top: safeTop,
+          width: targetW,
+          height: targetH,
+          child: Material(
+            key: const ValueKey<String>('detached_workspace_window'),
+            elevation: 14,
+            borderRadius: BorderRadius.circular(14),
+            color: theme.panelSurface,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: theme.previewBorder.withValues(alpha: 0.7),
+                  width: 1.4,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  MouseRegion(
+                    cursor: SystemMouseCursors.move,
+                    child: GestureDetector(
+                      key: const ValueKey<String>('detached_workspace_drag_bar'),
+                      behavior: HitTestBehavior.opaque,
+                      onPanUpdate: (DragUpdateDetails details) {
+                        setState(() {
+                          final Offset current =
+                              _detachedWindowOffset ?? Offset(safeLeft, safeTop);
+                          _detachedWindowOffset = Offset(
+                            (current.dx + details.delta.dx).clamp(
+                              8.0,
+                              math.max(8.0, constraints.maxWidth - targetW - 8.0),
+                            ),
+                            (current.dy + details.delta.dy).clamp(
+                              8.0,
+                              math.max(8.0, constraints.maxHeight - targetH - 8.0),
+                            ),
+                          );
+                        });
+                      },
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: theme.workspaceBackground.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.vertical(
+                            top: const Radius.circular(13),
+                            bottom: _detachedWorkspaceMinimized
+                                ? const Radius.circular(13)
+                                : Radius.zero,
+                          ),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(
+                              Icons.drag_indicator_rounded,
+                              size: 16,
+                              color: theme.panelText.withValues(alpha: 0.75),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Workspace Studio (Detached)',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.panelText,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: const ValueKey<String>(
+                                'detached_workspace_minimize_button',
+                              ),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              tooltip: _detachedWorkspaceMinimized
+                                  ? 'Expand Floating Panel'
+                                  : 'Minimize Floating Panel',
+                              onPressed: () => setState(() {
+                                _detachedWorkspaceMinimized =
+                                    !_detachedWorkspaceMinimized;
+                              }),
+                              icon: Icon(
+                                _detachedWorkspaceMinimized
+                                    ? Icons.open_in_full_rounded
+                                    : Icons.minimize_rounded,
+                                size: 16,
+                                color: theme.panelText,
+                              ),
+                            ),
+                            TextButton.icon(
+                              key: const ValueKey<String>(
+                                'dock_workspace_button',
+                              ),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                minimumSize: const Size(44, 32),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => setState(() {
+                                _detachedWorkspaceMode = false;
+                                _detachedWorkspaceMinimized = false;
+                              }),
+                              icon: Icon(
+                                Icons.dock_rounded,
+                                size: 15,
+                                color: theme.previewBorder,
+                              ),
+                              label: Text(
+                                'Dock',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: theme.previewBorder,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!_detachedWorkspaceMinimized)
+                    Expanded(
+                      child: Stack(
+                        children: <Widget>[
+                          _buildSideInspectorPanel(
+                            theme,
+                            snapshot,
+                            scrollPrefix: 'detached',
+                          ),
+                          Positioned(
+                            right: 4,
+                            bottom: 4,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.resizeUpLeftDownRight,
+                              child: GestureDetector(
+                                key: const ValueKey<String>(
+                                  'detached_workspace_resize_grip',
+                                ),
+                                behavior: HitTestBehavior.opaque,
+                                onPanUpdate: (DragUpdateDetails details) {
+                                  setState(() {
+                                    _detachedWindowSize = Size(
+                                      (_detachedWindowSize.width +
+                                              details.delta.dx)
+                                          .clamp(320.0, maxW),
+                                      (_detachedWindowSize.height +
+                                              details.delta.dy)
+                                          .clamp(240.0, maxH),
+                                    );
+                                  });
+                                },
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: Icon(
+                                    Icons.south_east_rounded,
+                                    size: 15,
+                                    color: theme.panelText.withValues(
+                                      alpha: 0.55,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTabletLayout(
     BoxConstraints constraints,
     StudioBoardTheme theme,
@@ -2079,12 +2781,25 @@ class _StudioShellState extends State<StudioShell> {
         play != null &&
         play.isPlayingGame &&
         play.clock.isTimed;
-    final double tabletRatio = constraints.maxWidth >= 720.0 ? 0.48 : 0.44;
+    const double horizontalPadding = 32.0;
+    const double dividerWidth = 16.0;
+    const double evalAndSpacerWidth = 44.0;
+    final double availableSpan = math.max(
+      240.0,
+      constraints.maxWidth - horizontalPadding - dividerWidth - evalAndSpacerWidth,
+    );
+    final double defaultBoardRatio = constraints.maxWidth >= 720.0 ? 0.48 : 0.44;
+    final double targetBoardCap = _tabletPanelFraction != null
+        ? (availableSpan * (1.0 - _tabletPanelFraction!)).clamp(
+            220.0,
+            math.max(220.0, availableSpan - 260.0),
+          )
+        : constraints.maxWidth * defaultBoardRatio;
     final double boardExtent = math.max(
       220.0,
       math.min(
         constraints.maxHeight - (showClock ? 84 : 32),
-        constraints.maxWidth * tabletRatio,
+        targetBoardCap,
       ),
     );
     return Padding(
@@ -2129,8 +2844,22 @@ class _StudioShellState extends State<StudioShell> {
               ),
             ],
           ),
-          const SizedBox(width: 16),
+          _buildVerticalSplitDivider(
+            width: dividerWidth,
+            availableSpan: availableSpan,
+            theme: theme,
+            keyPrefix: 'tablet',
+            onDeltaFraction: (double deltaPanelFraction) {
+              setState(() {
+                final double base =
+                    _tabletPanelFraction ?? (1.0 - defaultBoardRatio);
+                _tabletPanelFraction =
+                    (base + deltaPanelFraction).clamp(0.32, 0.56);
+              });
+            },
+          ),
           Expanded(
+            key: const ValueKey<String>('tablet_inspector_container'),
             child: _buildSideInspectorPanel(
               theme,
               snapshot,
@@ -2152,70 +2881,112 @@ class _StudioShellState extends State<StudioShell> {
         play != null &&
         play.isPlayingGame &&
         play.clock.isTimed;
-    final double panelWidth = constraints.maxWidth >= 1200.0 ? 410.0 : 360.0;
+    const double horizontalPadding = 40.0;
+    const double evalAndSpacerWidth = 44.0;
+    const double middleGap = 24.0;
+    final double innerMaxWidth = math.min(
+      math.max(0.0, constraints.maxWidth - horizontalPadding),
+      1680.0,
+    );
+    final double minPanel = 340.0;
+    final double maxPanel = math.max(minPanel, innerMaxWidth - 320.0);
+    final double targetPanelWidth = _desktopPanelFraction != null
+        ? (innerMaxWidth * _desktopPanelFraction!).clamp(minPanel, maxPanel)
+        : (constraints.maxWidth * 0.36).clamp(420.0, 620.0);
+    final double maxBoardWidth = math.max(
+      240.0,
+      innerMaxWidth - targetPanelWidth - evalAndSpacerWidth - middleGap,
+    );
     final double boardExtent = math.max(
-      280.0,
+      240.0,
       math.min(
-        constraints.maxHeight - (showClock ? 92 : 40),
-        constraints.maxWidth - panelWidth - 112.0,
+        constraints.maxHeight - (showClock ? 92.0 : 36.0),
+        maxBoardWidth,
       ),
     );
+    final double maxSafePanelWidth = math.max(
+      320.0,
+      innerMaxWidth - boardExtent - evalAndSpacerWidth - middleGap,
+    );
+    final double effectivePanelWidth = _desktopPanelFraction != null
+        ? targetPanelWidth.clamp(320.0, maxSafePanelWidth)
+        : math
+            .min(640.0, math.max(targetPanelWidth, maxSafePanelWidth))
+            .clamp(320.0, maxSafePanelWidth);
     return Padding(
       key: const ValueKey<String>('studio_layout_desktop'),
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (showClock) ...<Widget>[
-                    SizedBox(
-                      width: boardExtent + 38,
-                      child: PlayClockBar(
-                        clock: play.clock,
-                        humanColor: play.humanColor,
-                        theme: theme,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1680),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (showClock) ...<Widget>[
                       SizedBox(
-                        height: boardExtent,
-                        child: EvalBarWidget(
-                          evaluation: _engineController.latestEvaluation,
-                          status: _engineController.status,
+                        width: boardExtent + 38,
+                        child: PlayClockBar(
+                          clock: play.clock,
+                          humanColor: play.humanColor,
                           theme: theme,
-                          flipped: _flipped,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      SizedBox.square(
-                        dimension: boardExtent,
-                        child: _buildBoard(theme, snapshot),
-                      ),
+                      const SizedBox(height: 8),
                     ],
-                  ),
-                ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        SizedBox(
+                          height: boardExtent,
+                          child: EvalBarWidget(
+                            evaluation: _engineController.latestEvaluation,
+                            status: _engineController.status,
+                            theme: theme,
+                            flipped: _flipped,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox.square(
+                          dimension: boardExtent,
+                          child: _buildBoard(theme, snapshot),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
+              _buildVerticalSplitDivider(
+                width: middleGap,
+                availableSpan: innerMaxWidth,
+                theme: theme,
+                keyPrefix: 'desktop',
+                onDeltaFraction: (double deltaPanelFraction) {
+                  setState(() {
+                    final double base = _desktopPanelFraction ??
+                        (effectivePanelWidth / math.max(1.0, innerMaxWidth));
+                    _desktopPanelFraction =
+                        (base + deltaPanelFraction).clamp(0.28, 0.58);
+                  });
+                },
+              ),
+              SizedBox(
+                key: const ValueKey<String>('desktop_inspector_container'),
+                width: effectivePanelWidth,
+                child: _buildSideInspectorPanel(
+                  theme,
+                  snapshot,
+                  scrollPrefix: 'desktop',
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 24),
-          SizedBox(
-            width: panelWidth,
-            child: _buildSideInspectorPanel(
-              theme,
-              snapshot,
-              scrollPrefix: 'desktop',
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2348,30 +3119,36 @@ class _StudioShellState extends State<StudioShell> {
     }
 
     final GameSessionController? controller = _activeController;
-    final bool isLessonMode =
-        _activeTab == _StudioPanelTab.learn && _lessonPresentation != null;
+    final LessonBoardPresentation? externalPresentation =
+        (_showingAdaptiveDashboard && _adaptivePresentation != null)
+            ? _adaptivePresentation
+            : (_activeTab == _StudioPanelTab.learn &&
+                    _lessonPresentation != null)
+                ? _lessonPresentation
+                : null;
+    final bool isLessonMode = externalPresentation != null;
     final bool isPreviewOrPeek =
         !isLessonMode && ((controller?.preview.isActive ?? false) || _isPeekingBefore);
     final BoardSnapshotDto displaySnapshot = isLessonMode
-        ? _lessonPresentation!.snapshot
+        ? externalPresentation.snapshot
         : ((_isPeekingBefore && _beforeSnapshot != null)
               ? _beforeSnapshot!
               : snapshot);
     final bool canSubmitMoves = isLessonMode
-        ? (_lessonPresentation!.onExerciseMove != null)
+        ? (externalPresentation.onExerciseMove != null)
         : (controller != null &&
               controller.isInitialized &&
               !_isPeekingBefore &&
               !_isReplaying);
     final List<LegalMoveDto> activeLegalMoves = isLessonMode
-        ? _lessonPresentation!.legalMoves
+        ? externalPresentation.legalMoves
         : (_isPeekingBefore
               ? const <LegalMoveDto>[]
               : ((controller?.preview.isActive ?? false)
                     ? controller!.preview.activeLegalMoves
                     : (controller?.legalMoves ?? const <LegalMoveDto>[])));
     final CommittedTransitionDto? activeTransition = isLessonMode
-        ? _lessonPresentation!.transition
+        ? externalPresentation.transition
         : (_isPeekingBefore
               ? null
               : ((controller?.preview.isActive ?? false)
@@ -2380,7 +3157,7 @@ class _StudioShellState extends State<StudioShell> {
     final List<BoardArrowSpec> activeArrows = !showArrows
         ? const <BoardArrowSpec>[]
         : (isLessonMode
-              ? _lessonPresentation!.arrows
+              ? externalPresentation.arrows
               : (_activeTab == _StudioPanelTab.coach &&
                       _coachArrows.isNotEmpty)
                   ? _coachArrows
@@ -2388,7 +3165,7 @@ class _StudioShellState extends State<StudioShell> {
     final Set<String> activeHighlights = !showHeatmap
         ? const <String>{}
         : (isLessonMode
-              ? _lessonPresentation!.highlights
+              ? externalPresentation.highlights
               : _highlightedSquares);
     final PlayModeController? play = _playController;
     final bool canQueuePreMove = !isLessonMode &&
@@ -2429,7 +3206,7 @@ class _StudioShellState extends State<StudioShell> {
       onMoveIntent: !canSubmitMoves
           ? null
           : (isLessonMode
-                ? _lessonPresentation!.onExerciseMove
+                ? externalPresentation.onExerciseMove
                 : _handleMoveIntent),
       onPreMoveIntent: canQueuePreMove
           ? (String from, String to, {PieceKindDto? promotion}) =>
@@ -2441,10 +3218,51 @@ class _StudioShellState extends State<StudioShell> {
     );
   }
 
-  List<Widget> _buildInspectorTabButtons(bool hasSession) {
+  /// Consolidated primary navigation tier unifying workspace views and studios
+  /// without duplicate `Play AI`/`Play`, `Academy`/`Learn`, or `AI Coach`/`Coach` rows.
+  List<Widget> _buildUnifiedPrimaryNavItems(
+    StudioBoardTheme theme,
+    bool hasSession,
+  ) {
+    Widget studioPill({
+      required String key,
+      required IconData icon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return ActionChip(
+        key: ValueKey<String>(key),
+        visualDensity: VisualDensity.compact,
+        avatar: Icon(
+          icon,
+          size: 15,
+          color: selected ? theme.previewBorder : theme.panelText,
+        ),
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: theme.panelText,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        backgroundColor: selected
+            ? theme.previewBorder.withValues(alpha: 0.22)
+            : theme.workspaceBackground.withValues(alpha: 0.45),
+        side: BorderSide(
+          color: selected
+              ? theme.previewBorder
+              : theme.panelText.withValues(alpha: 0.22),
+        ),
+        onPressed: onTap,
+      );
+    }
+
     return <Widget>[
       ChoiceChip(
         key: const ValueKey<String>('inspector_tab_controls'),
+        visualDensity: VisualDensity.compact,
         label: const Text('Board'),
         selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.controls,
         onSelected: (_) => setState(() {
@@ -2454,6 +3272,7 @@ class _StudioShellState extends State<StudioShell> {
       ),
       ChoiceChip(
         key: const ValueKey<String>('inspector_tab_analysis'),
+        visualDensity: VisualDensity.compact,
         label: const Text('Analysis'),
         selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.analysis,
         onSelected: (_) => setState(() {
@@ -2461,8 +3280,31 @@ class _StudioShellState extends State<StudioShell> {
           _activeTab = _StudioPanelTab.analysis;
         }),
       ),
+      if (_playController != null)
+        ChoiceChip(
+          key: const ValueKey<String>('inspector_tab_play'),
+          visualDensity: VisualDensity.compact,
+          label: const Text('Play AI'),
+          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
+          onSelected: (_) => _openPlayTab(),
+        ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_learn'),
+        visualDensity: VisualDensity.compact,
+        label: const Text('Academy'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
+        onSelected: (_) => _openAcademyTab(),
+      ),
+      ChoiceChip(
+        key: const ValueKey<String>('inspector_tab_coach'),
+        visualDensity: VisualDensity.compact,
+        label: const Text('Coach'),
+        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
+        onSelected: (_) => _openCoachTab(),
+      ),
       ChoiceChip(
         key: const ValueKey<String>('inspector_tab_xray'),
+        visualDensity: VisualDensity.compact,
         label: const Text('X-Ray'),
         selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.xray,
         onSelected: (_) {
@@ -2473,28 +3315,10 @@ class _StudioShellState extends State<StudioShell> {
           _refreshXrayForSnapshot();
         },
       ),
-      ChoiceChip(
-        key: const ValueKey<String>('inspector_tab_coach'),
-        label: const Text('Coach'),
-        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
-        onSelected: (_) => setState(() {
-          _clearOverlays();
-          _activeTab = _StudioPanelTab.coach;
-        }),
-      ),
-      if (_playController != null)
-        ChoiceChip(
-          key: const ValueKey<String>('inspector_tab_play'),
-          label: const Text('Play'),
-          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
-          onSelected: (_) => setState(() {
-            _clearOverlays();
-            _activeTab = _StudioPanelTab.play;
-          }),
-        ),
       if (hasSession)
         ChoiceChip(
           key: const ValueKey<String>('inspector_tab_tree'),
+          visualDensity: VisualDensity.compact,
           label: const Text('Tree'),
           selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.tree,
           onSelected: (_) {
@@ -2506,135 +3330,39 @@ class _StudioShellState extends State<StudioShell> {
             _refreshComparisonForSnapshot();
           },
         ),
-      ChoiceChip(
-        key: const ValueKey<String>('inspector_tab_learn'),
-        label: const Text('Learn'),
-        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
-        onSelected: (_) {
-          setState(() {
-            _clearOverlays();
-            _activeTab = _StudioPanelTab.learn;
-          });
-          _ensureCurriculumLoaded();
-        },
-      ),
-      if (hasSession)
-        OutlinedButton.icon(
-          key: const ValueKey<String>('open_position_editor_button'),
-          onPressed: _openPositionEditor,
-          icon: const Icon(Icons.edit_location_alt_outlined, size: 16),
-          label: const Text('Edit'),
-        ),
-    ];
-  }
-
-  Widget _buildQuickLaunchBar(StudioBoardTheme theme) {
-    final List<
-        ({
-          String key,
-          IconData icon,
-          String label,
-          bool selected,
-          VoidCallback onTap,
-        })> actions = <
-        ({
-          String key,
-          IconData icon,
-          String label,
-          bool selected,
-          VoidCallback onTap,
-        })>[
-      if (_playController != null)
-        (
-          key: 'quick_nav_play',
-          icon: Icons.sports_esports_outlined,
-          label: 'Play AI',
-          selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.play,
-          onTap: _openPlayTab,
-        ),
-      (
-        key: 'quick_nav_academy',
-        icon: Icons.school_outlined,
-        label: 'Academy',
-        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.learn,
-        onTap: () => _openAcademyTab(),
-      ),
-      (
-        key: 'quick_nav_coach',
-        icon: Icons.psychology_outlined,
-        label: 'AI Coach',
-        selected: !_hasOverlayOpen && _activeTab == _StudioPanelTab.coach,
-        onTap: _openCoachTab,
-      ),
-      (
+      studioPill(
         key: 'quick_nav_gm_games',
         icon: Icons.menu_book_outlined,
         label: 'GM Classics',
         selected: _showingMasterGames,
         onTap: _openMasterGames,
       ),
-      (
+      studioPill(
         key: 'quick_nav_puzzles',
         icon: Icons.insights_outlined,
         label: 'Puzzles & DNA',
         selected: _showingAdaptiveDashboard,
         onTap: _openAdaptiveDashboard,
       ),
-      (
+      studioPill(
         key: 'quick_nav_video',
         icon: Icons.movie_creation_outlined,
         label: 'Video',
         selected: _showingVideoStudio,
         onTap: _openVideoStudio,
       ),
-      (
-        key: 'quick_nav_themes',
-        icon: Icons.palette_outlined,
-        label: 'Themes',
-        selected: false,
-        onTap: _openQuickThemePicker,
-      ),
+      if (hasSession)
+        OutlinedButton.icon(
+          key: const ValueKey<String>('open_position_editor_button'),
+          style: OutlinedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          ),
+          onPressed: _openPositionEditor,
+          icon: const Icon(Icons.edit_location_alt_outlined, size: 15),
+          label: const Text('Edit'),
+        ),
     ];
-
-    return SingleChildScrollView(
-      key: const ValueKey<String>('quick_launch_bar'),
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < actions.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: 6),
-            ActionChip(
-              key: ValueKey<String>(actions[i].key),
-              avatar: Icon(
-                actions[i].icon,
-                size: 15,
-                color: actions[i].selected
-                    ? theme.previewBorder
-                    : theme.panelText,
-              ),
-              label: Text(
-                actions[i].label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: theme.panelText,
-                  fontWeight:
-                      actions[i].selected ? FontWeight.w700 : FontWeight.w500,
-                ),
-              ),
-              backgroundColor: actions[i].selected
-                  ? theme.previewBorder.withValues(alpha: 0.22)
-                  : theme.workspaceBackground.withValues(alpha: 0.45),
-              side: BorderSide(
-                color: actions[i].selected
-                    ? theme.previewBorder
-                    : theme.panelText.withValues(alpha: 0.2),
-              ),
-              onPressed: actions[i].onTap,
-            ),
-          ],
-        ],
-      ),
-    );
   }
 
   Widget _buildSideInspectorPanel(
@@ -2655,12 +3383,11 @@ class _StudioShellState extends State<StudioShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _buildQuickLaunchBar(theme),
-          const SizedBox(height: 10),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _buildInspectorTabButtons(hasSession),
+            key: const ValueKey<String>('primary_nav_bar'),
+            spacing: 6,
+            runSpacing: 6,
+            children: _buildUnifiedPrimaryNavItems(theme, hasSession),
           ),
           const SizedBox(height: 12),
           Expanded(
@@ -2746,18 +3473,27 @@ class _StudioShellState extends State<StudioShell> {
             AdaptiveAnalyticsPanel(
               controller: _ensureAdaptiveController(),
               theme: theme,
+              onPresentationChanged: (LessonBoardPresentation? presentation) {
+                if (mounted) {
+                  setState(() => _adaptivePresentation = presentation);
+                }
+              },
               onLoadCardFen: controller == null
                   ? null
                   : (String fen) async {
                       await controller.initialize(fen: fen);
                       if (mounted) {
                         setState(() {
+                          _adaptivePresentation = null;
                           _showingAdaptiveDashboard = false;
                           _activeTab = _StudioPanelTab.controls;
                         });
                       }
                     },
-              onClose: () => setState(() => _showingAdaptiveDashboard = false),
+              onClose: () => setState(() {
+                _adaptivePresentation = null;
+                _showingAdaptiveDashboard = false;
+              }),
             )
           else if (_showingPrepNotebook)
             PrepNotebookPanel(
@@ -2868,8 +3604,11 @@ class _StudioShellState extends State<StudioShell> {
               highlightedSquares: _highlightedSquares,
               onHighlightSquares: (Set<String> squares) =>
                   setState(() => _highlightedSquares = squares),
-              onArrowsChanged: (List<BoardArrowSpec> arrows) =>
-                  setState(() => _coachArrows = arrows),
+              onArrowsChanged: (List<BoardArrowSpec> arrows) => setState(() {
+                _coachArrows = arrows;
+                _lastCoachArrowsFen = _snapshot?.fen;
+                _lastCoachArrowsEpoch = _snapshot?.epoch;
+              }),
               recommendedWeakMotif:
                   (widget.adaptiveController ?? _ownedAdaptiveController)
                       ?.profile
@@ -2879,7 +3618,8 @@ class _StudioShellState extends State<StudioShell> {
                           ?.queue
                           .length ??
                       0,
-              onOpenRecommendedLesson: () => _openAcademyTab(),
+              onOpenRecommendedLesson: (String moduleId) =>
+                  _openAcademyTab(moduleId: moduleId),
               onOpenRecommendedDrills: _openAdaptiveDashboard,
               onOpenRecommendedGmGame: (String gameId) =>
                   unawaited(_openRecommendedGmGame(gameId)),

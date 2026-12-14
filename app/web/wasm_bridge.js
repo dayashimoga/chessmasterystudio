@@ -336,6 +336,12 @@
       );
     },
 
+    rankCandidateMoves(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_rank_candidate_moves(ptr, len))
+      );
+    },
+
     buildLlmCoachPrompt(payloadJson) {
       return withUtf8(payloadJson || '{}', (ptr, len) =>
         readResult(wasmExports.studio_wasm_build_llm_coach_prompt(ptr, len))
@@ -456,6 +462,125 @@
       return withUtf8(payloadJson || '{}', (ptr, len) =>
         readResult(wasmExports.studio_wasm_select_sparring_move(ptr, len))
       );
+    },
+    getCertificationOverview(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_get_certification_overview(ptr, len))
+      );
+    },
+    evaluateCertificationExam(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_evaluate_certification_exam(ptr, len))
+      );
+    },
+    getTimedTacticalLadder() {
+      return readResult(wasmExports.studio_wasm_get_timed_tactical_ladder());
+    },
+    completeTimedTacticalRun(payloadJson) {
+      return withUtf8(payloadJson || '{}', (ptr, len) =>
+        readResult(wasmExports.studio_wasm_complete_timed_tactical_run(ptr, len))
+      );
+    },
+  };
+
+  let syncChannel = null;
+  const syncSubscribers = new Map();
+  let nextSyncSubId = 1;
+
+  function ensureSyncChannel() {
+    if (syncChannel) return syncChannel;
+    if (typeof BroadcastChannel === 'undefined') return null;
+    syncChannel = new BroadcastChannel('chess_mastery_studio_sync');
+    syncChannel.onmessage = (event) => {
+      const msg = event && event.data;
+      if (!msg || msg.type !== 'fen_sync' || typeof msg.fen !== 'string') return;
+      const sender = typeof msg.senderId === 'string' ? msg.senderId : '';
+      for (const cb of syncSubscribers.values()) {
+        try {
+          cb(msg.fen, sender);
+        } catch (_) {}
+      }
+    };
+    return syncChannel;
+  }
+
+  window.chessStudioWorkspaceWindow = {
+    readConfig() {
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        return JSON.stringify({
+          view: params.get('view') || 'studio',
+          fen: params.get('fen') || '',
+        });
+      } catch (_) {
+        return '{"view":"studio","fen":""}';
+      }
+    },
+
+    openCompanionWindow(role, fen) {
+      try {
+        const target = new URL(window.location.href);
+        target.searchParams.set('view', role || 'inspector');
+        if (fen && fen.trim().length > 0) {
+          target.searchParams.set('fen', fen.trim());
+        } else {
+          target.searchParams.delete('fen');
+        }
+        const win = window.open(
+          target.toString(),
+          'chess_mastery_companion_' + (role || 'inspector'),
+          'popup=yes,width=920,height=900,resizable=yes,scrollbars=yes'
+        );
+        return win !== null;
+      } catch (_) {
+        return false;
+      }
+    },
+
+    broadcastFen(fen, senderId) {
+      try {
+        const ch = ensureSyncChannel();
+        if (ch && fen) {
+          ch.postMessage({ type: 'fen_sync', fen, senderId: senderId || '' });
+        }
+      } catch (_) {}
+    },
+
+    subscribeFen(callback) {
+      ensureSyncChannel();
+      const id = nextSyncSubId++;
+      syncSubscribers.set(id, callback);
+      return id;
+    },
+
+    unsubscribeFen(id) {
+      syncSubscribers.delete(id);
+    },
+  };
+
+  window.chessStudioWebEngine = {
+    detectCapabilities() {
+      try {
+        const coi = globalThis.crossOriginIsolated === true;
+        const sab = typeof SharedArrayBuffer === 'function';
+        const wasm =
+          typeof WebAssembly === 'object' &&
+          typeof WebAssembly.instantiate === 'function';
+        const cores = Number(globalThis.navigator?.hardwareConcurrency || 1);
+        return JSON.stringify({
+          crossOriginIsolated: coi,
+          sharedArrayBuffer: sab,
+          wasmSupported: wasm,
+          hardwareConcurrency: Number.isFinite(cores) && cores > 0 ? cores : 1,
+        });
+      } catch (_) {
+        return JSON.stringify({
+          crossOriginIsolated: false,
+          sharedArrayBuffer: false,
+          wasmSupported: false,
+          hardwareConcurrency: 1,
+        });
+      }
     },
   };
 })();

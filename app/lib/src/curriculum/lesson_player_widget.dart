@@ -7,36 +7,21 @@ import '../board/board_theme.dart';
 import '../bridge/bridge_models.dart';
 import '../bridge/studio_bridge.dart';
 import '../storage/studio_database.dart';
+import 'certification_panel.dart';
 import 'curriculum_models.dart';
 import 'knowledge_explorer_widget.dart';
 import 'learning_path_models.dart';
 
-/// Guided lesson or interactive exercise board snapshot, animated transition,
-/// legal move targets, arrows, and highlights.
-@immutable
-class LessonBoardPresentation {
-  const LessonBoardPresentation({
-    required this.snapshot,
-    this.transition,
-    this.arrows = const <BoardArrowSpec>[],
-    this.highlights = const <String>{},
-    this.legalMoves = const <LegalMoveDto>[],
-    this.onExerciseMove,
-  });
+export 'curriculum_models.dart' show LessonBoardPresentation;
 
-  final BoardSnapshotDto snapshot;
-  final CommittedTransitionDto? transition;
-  final List<BoardArrowSpec> arrows;
-  final Set<String> highlights;
-  final List<LegalMoveDto> legalMoves;
-  final Future<void> Function(
-    String from,
-    String to, {
-    PieceKindDto? promotion,
-  })? onExerciseMove;
+enum _LessonSubMode {
+  guidedDemo,
+  exercise,
+  certification,
+  notation,
+  encyclopedia,
+  skillGraph,
 }
-
-enum _LessonSubMode { guidedDemo, exercise, notation, encyclopedia, skillGraph }
 
 enum _TrainerFilter {
   all,
@@ -143,7 +128,11 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
     super.initState();
     _loadPersistedCompletedModules();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (!mounted) return;
+      final String? requested = widget.requestedModuleId;
+      if (requested != null && widget.modules.isNotEmpty) {
+        _openModuleById(requested);
+      } else {
         _emitPresentation();
       }
     });
@@ -299,6 +288,9 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
   Future<void> _switchSubMode(_LessonSubMode mode) async {
     if (_subMode == mode) return;
     _stopAutoPlay(notify: false);
+    if (_subMode == _LessonSubMode.exercise && mode != _LessonSubMode.exercise) {
+      _disposeActiveExerciseQuietly();
+    }
     setState(() => _subMode = mode);
     if (mode == _LessonSubMode.exercise) {
       await _startActiveExercise();
@@ -722,25 +714,13 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
               for (int i = 0; i < widget.modules.length; i++)
                 if (_selectedStage == null ||
                     _selectedStage!.containsTier(widget.modules[i].tier))
-                  ChoiceChip(
-                    key: ValueKey<String>(
-                      'learn_module_${widget.modules[i].moduleId}',
-                    ),
-                    avatar: _completedModuleIds.contains(
-                      widget.modules[i].moduleId,
-                    )
-                        ? const Icon(
-                            Icons.check_circle,
-                            size: 14,
-                            color: Color(0xFF16A34A),
-                          )
-                        : null,
-                    label: Text(
-                      'T${widget.modules[i].tier}: ${widget.modules[i].title}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
+                  _buildModuleSelectorPill(
+                    index: i,
+                    module: widget.modules[i],
                     selected: i == _selectedModuleIndex,
-                    onSelected: (_) => _selectModule(i),
+                    completed: _completedModuleIds.contains(
+                      widget.modules[i].moduleId,
+                    ),
                   ),
             ],
           ),
@@ -782,11 +762,25 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
                 selected: _subMode == _LessonSubMode.skillGraph,
                 onSelected: (_) => _switchSubMode(_LessonSubMode.skillGraph),
               ),
+              ChoiceChip(
+                key: const ValueKey<String>('learn_mode_certification'),
+                label: const Text('Certificates'),
+                selected: _subMode == _LessonSubMode.certification,
+                onSelected: (_) => _switchSubMode(_LessonSubMode.certification),
+              ),
             ],
           ),
           const SizedBox(height: 10),
           if (_subMode == _LessonSubMode.exercise)
             _buildExercisePlayerCard(module)
+          else if (_subMode == _LessonSubMode.certification)
+            CertificationPanel(
+              bridge: widget.bridge,
+              theme: widget.theme,
+              completedModuleIds: _completedModuleIds.toList(growable: false),
+              onPresentationChanged: widget.onPresentationChanged,
+              database: widget.database,
+            )
           else if (_subMode == _LessonSubMode.notation)
             NotationExplorerView(
               entries:
@@ -977,11 +971,78 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
     );
   }
 
+  Widget _buildModuleSelectorPill({
+    required int index,
+    required CompiledCurriculumModuleDto module,
+    required bool selected,
+    required bool completed,
+  }) {
+    final Color borderColor = selected
+        ? widget.theme.previewBorder
+        : widget.theme.panelText.withValues(alpha: 0.22);
+    final Color fillColor = selected
+        ? widget.theme.previewBorder.withValues(alpha: 0.2)
+        : widget.theme.workspaceBackground.withValues(alpha: 0.32);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: ValueKey<String>('learn_module_${module.moduleId}'),
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _selectModule(index),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: fillColor,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: borderColor,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (completed) ...<Widget>[
+                const Icon(
+                  Icons.check_circle,
+                  size: 14,
+                  color: Color(0xFF16A34A),
+                ),
+                const SizedBox(width: 5),
+              ] else if (selected) ...<Widget>[
+                Icon(
+                  Icons.check_rounded,
+                  size: 14,
+                  color: widget.theme.previewBorder,
+                ),
+                const SizedBox(width: 5),
+              ],
+              Flexible(
+                child: Text(
+                  'T${module.tier}: ${module.title}',
+                  softWrap: true,
+                  style: TextStyle(
+                    color: widget.theme.panelText,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildModuleMetadataCard(CompiledCurriculumModuleDto module) {
     final String prereqs = module.prerequisites.isEmpty
         ? 'None'
         : module.prerequisites.join(', ');
+    final AcademyStage stage = AcademyStage.forTier(module.tier);
     return Container(
+      key: const ValueKey<String>('learn_module_metadata_card'),
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -995,7 +1056,7 @@ class _LessonPlayerWidgetState extends State<LessonPlayerWidget> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            'Tier ${module.tier} • ${module.estimatedMinutes} min • schema v${module.schemaVersion}',
+            'Stage ${stage.stageNumber} · Tier ${module.tier} · ~${module.estimatedMinutes} min study',
             style: TextStyle(
               color: widget.theme.panelText,
               fontSize: 12,

@@ -19,6 +19,7 @@ abstract interface class CoachAdapter {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   });
 }
 
@@ -41,12 +42,14 @@ class OfflineEngineGroundedCoach implements CoachAdapter {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) {
     return _bridge.explainPosition(
       fen: fen,
       engineName: engineName,
       pvLines: pvLines,
       focusQuestion: focusQuestion,
+      persona: persona,
     );
   }
 }

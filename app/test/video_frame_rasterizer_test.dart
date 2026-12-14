@@ -203,5 +203,59 @@ void main() {
         }
       },
     );
+
+    test(
+      'Subphase 15.2.1 VideoCpuRasterizer renders distinct procedural silhouettes across all 4 VectorPieceStyles',
+      () async {
+        const String pgn = '''
+[Event "Style Parity Test"]
+[White "Capablanca"]
+[Black "Marshall"]
+[Result "*"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 *
+''';
+        final VideoRenderPlanDto plan = await bridge.buildVideoRenderPlan(
+          VideoRenderRequestDto(
+            pgn: pgn,
+            aspect: VideoAspectPresetDto.landscape16x9,
+            resolution: VideoResolutionPresetDto.hd720p,
+            fps: 24,
+            msPerPly: 600,
+            includeArrows: false,
+            includeAnnotations: false,
+            sourceAttribution: 'Style Verification',
+          ),
+        );
+
+        final StudioBoardTheme theme = BoardThemeRegistry.byPreset(
+          BoardThemePreset.classic,
+        );
+        final Map<VectorPieceStyle, int> checksumsByStyle =
+            <VectorPieceStyle, int>{};
+
+        for (final VectorPieceStyle style in VectorPieceStyle.values) {
+          final VideoFrameRasterizer rasterizer = VideoFrameRasterizer();
+          final VideoRasterizedFrame frame = await rasterizer.rasterizePlyFrame(
+            plan: plan,
+            plySpec: plan.frames.last,
+            theme: theme,
+            pieceStyle: style,
+            forceCpuRasterizer: true,
+          );
+          final Uint8List rgba = frame.rgbaBytes;
+          int hash = 0x811c9dc5;
+          for (int i = 0; i < rgba.lengthInBytes; i += 4) {
+            hash ^= rgba[i] ^ (rgba[i + 1] << 8) ^ (rgba[i + 2] << 16);
+            hash = (hash * 0x01000193) & 0x7FFFFFFF;
+          }
+          checksumsByStyle[style] = hash;
+        }
+
+        // All 4 piece styles (classicStaunton, minimalGeometric, modernNeo, tournamentClub)
+        // must produce visibly distinct pixel output on the same board frame.
+        expect(checksumsByStyle.values.toSet().length, equals(4));
+      },
+    );
   });
 }

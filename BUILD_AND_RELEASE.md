@@ -1,6 +1,6 @@
 # Build, Signing & Release Guide (`BUILD_AND_RELEASE.md`)
 
-**Document Status:** Release `v0.1.0` (Stages `0–11` Complete)  
+**Document Status:** Release `v0.2.0` (Stages `0–17` Complete)  
 
 ---
 
@@ -22,19 +22,22 @@
 Workflows live in [`.github/workflows/`](./.github/workflows/):
 1. **`ci.yml`** (Push/PR + `workflow_dispatch`):
    - **Mandatory Test & Security-Before-Build Gate:**
-     - `test-rust`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`, `cargo check --workspace --target wasm32-unknown-unknown`.
-     - `test-flutter`: builds `studio_ffi`, runs `flutter analyze`, `flutter test --coverage`, and uploads `lcov.info`.
-     - `security-license-audit`: runs `cargo-deny-action@v2` (`deny.toml`), `rustsec/audit-check@v2`, and manifest/lockfile GPL contagion guards.
-   - **Parallel Platform Build Matrix (`fail-fast: false`):** Runs only after `test-rust`, `test-flutter`, and `security-license-audit` succeed, bundling compiled `studio_ffi` native/WASM artifacts (`cargo-ndk` `jniLibs` for Android; `studio_ffi.dll` for Windows; `libstudio_ffi.so` for Linux; `libstudio_ffi.dylib` in `Contents/Frameworks/` for macOS; `aarch64-apple-ios` staticlib without Stockfish subprocess for iOS per `ADR-0002`; `studio_ffi.wasm` for Web). Supports manual `workflow_dispatch` inputs:
-     - `platform`: `all | android | windows | linux | macos | ios | web`
-     - `build_mode`: `debug | release`
+     - `test-rust`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo check --workspace --target wasm32-unknown-unknown`.
+     - `test-flutter`: builds `studio_ffi`, runs `flutter analyze`, `flutter test -j 1 --coverage`, and uploads `lcov.info`.
+     - `security-license-audit`: runs `cargo-deny-action@v2` (`deny.toml`), `rustsec/audit-check@v2`, Stockfish WASM attribution checks, and manifest/lockfile GPL contagion guards.
+     - `prepare-release-metadata`: resolves semantic version (`inputs.version_override` -> tag -> `Cargo.toml`) + build number (`github.run_number`), generates `CHANGELOG_GENERATED.md` + `BUILD_VERSION.json`, and uploads metadata artifacts.
+   - **Parallel Platform Build Matrix:** Runs only after test, security, and metadata gates succeed, injecting `--build-name` and `--build-number`, honoring architecture selection (`auto | x64 | arm64`), and bundling compiled `studio_ffi` native/WASM artifacts (`cargo-ndk` `jniLibs` for Android; `studio_ffi.dll` + portable `.zip` + optional Inno Setup `.exe` installer from `packaging/windows/chess_mastery_studio.iss` for Windows; `libstudio_ffi.so` `.tar.gz` for Linux; `libstudio_ffi.dylib` in `Contents/Frameworks/` `.app.zip` for macOS; `aarch64-apple-ios` staticlib without Stockfish subprocess for iOS per `ADR-0002`; `studio_ffi.wasm` + deployable `build/web` + `.tar.gz` for Web). Supports manual `workflow_dispatch` inputs:
+     - `platform`: `all | windows | linux | macos | android | ios | web`
+     - `build_mode`: `release | debug`
      - `arch`: `auto | x64 | arm64`
-   - **Standalone Artifacts & Checksums:** Each platform uploads its own independent artifact and SHA-256 checksums without unnecessary nested archives.
-2. **`release.yml`** (`v*.*.*` git tags or manual tag dispatch):
-   - Runs full test + security gate + release builds across all 6 platforms.
-   - Generates consolidated `SHA256SUMS.txt` and build provenance attestation (`actions/attest-build-provenance@v2`).
-   - Creates a Draft GitHub Release with attached standalone platform artifacts.
-   - Verified local Windows/WASM release artifact checksums are documented in [`docs/release/RELEASE_PROVENANCE_v0.1.0.md`](./docs/release/RELEASE_PROVENANCE_v0.1.0.md).
+     - `version_override`: optional semantic version override
+     - `generate_changelog`: boolean (`true` by default)
+   - **Standalone Artifacts & Checksums:** Each platform uploads its own independent versioned archive/installer/APK and `SHA256SUMS.txt` without unnecessary nested archives.
+2. **`release.yml`** (`v*.*.*` git tags or manual `workflow_dispatch`):
+   - Accepts `tag`, `platform` (`all` or single target), and `arch`.
+   - Calls `ci.yml` with `build_mode: release`, `version_override`, and `generate_changelog: true`.
+   - Generates consolidated `SHA256SUMS.txt`, build provenance attestation (`actions/attest-build-provenance@v2`), and creates a Draft GitHub Release with attached `RELEASE_NOTES.md`, standalone platform archives/installers/APKs, and checksums.
+   - Verified local Windows/WASM release artifact checksums are documented in [`docs/release/RELEASE_PROVENANCE_v0.2.0.md`](./docs/release/RELEASE_PROVENANCE_v0.2.0.md) and [`SHA256SUMS.txt`](./SHA256SUMS.txt) (superseded baseline: [`RELEASE_PROVENANCE_v0.1.0.md`](./docs/release/RELEASE_PROVENANCE_v0.1.0.md)).
 
 ---
 

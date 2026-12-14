@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../adaptive/adaptive_models.dart';
+import '../curriculum/curriculum_models.dart';
 import '../engine/engine_models.dart';
 import '../onboarding/onboarding_models.dart';
 import '../openings/master_games_models.dart';
@@ -54,6 +55,8 @@ class WebStoreBackend {
   VideoSettingsSnapshotDto videoSettings = const VideoSettingsSnapshotDto();
   int? adaptiveDay;
   List<String> completedModuleIds = <String>[];
+  List<MasteryCertificateDto> masteryCertificates =
+      <MasteryCertificateDto>[];
   List<Map<String, dynamic>> customAdaptiveCatalog = <Map<String, dynamic>>[];
 
   void _loadFromBrowser() {
@@ -134,6 +137,13 @@ class WebStoreBackend {
             .whereType<String>()
             .toList(growable: true);
       }
+      if (decoded['mastery_certificates'] is List<dynamic>) {
+        masteryCertificates =
+            (decoded['mastery_certificates'] as List<dynamic>)
+                .whereType<Map<String, dynamic>>()
+                .map(MasteryCertificateDto.fromJson)
+                .toList(growable: true);
+      }
       if (decoded['adaptive_custom_catalog'] is List<dynamic>) {
         customAdaptiveCatalog = (decoded['adaptive_custom_catalog'] as List<dynamic>)
             .whereType<Map<String, dynamic>>()
@@ -168,6 +178,8 @@ class WebStoreBackend {
       'video_settings': videoSettings.toJson(),
       'adaptive_day': adaptiveDay,
       'completed_modules': completedModuleIds,
+      'mastery_certificates':
+          masteryCertificates.map((c) => c.toJson()).toList(growable: false),
       'adaptive_custom_catalog': customAdaptiveCatalog,
     });
     web_kv.writeWebKv(storageKey, json);

@@ -6,6 +6,7 @@ import 'package:chess_mastery_studio/src/bridge/studio_bridge.dart';
 import 'package:chess_mastery_studio/src/engine/engine_controller.dart';
 import 'package:chess_mastery_studio/src/engine/engine_models.dart';
 import 'package:chess_mastery_studio/src/engine/engine_service.dart';
+import 'package:chess_mastery_studio/src/engine/web_engine_capabilities.dart';
 import 'package:chess_mastery_studio/src/play/play_mode_controller.dart';
 import 'package:chess_mastery_studio/src/play/play_models.dart';
 import 'package:chess_mastery_studio/src/state/game_session_controller.dart';
@@ -428,6 +429,54 @@ void main() {
           equals(<String>['e4', 'c5', 'Nf3', 'd6']),
         );
         expect(session.snapshot?.sideToMove, equals(ChessColorDto.white));
+      },
+    );
+
+    test(
+      'Subphase 14.1.1 WebEngineWorkerPlan selects COOP/COEP multi-thread when isolated and single-thread fallback otherwise',
+      () {
+        final WebEngineCapabilities isolatedCaps = WebEngineCapabilities.fromJson(
+          const <String, dynamic>{
+            'crossOriginIsolated': true,
+            'sharedArrayBuffer': true,
+            'wasmSupported': true,
+            'hardwareConcurrency': 8,
+          },
+        );
+        final WebEngineWorkerPlan multiPlan = resolveWebEngineWorkerPlan(
+          isolatedCaps,
+        );
+        expect(multiPlan.isMultiThreadPrimary, isTrue);
+        expect(multiPlan.primaryScriptUrl, stockfishMultiThreadWorkerUrl);
+        expect(
+          multiPlan.fallbackScriptUrl,
+          stockfishSingleThreadWorkerUrl,
+        );
+        expect(multiPlan.transportLabel, 'stockfish-wasm-multithread');
+        expect(multiPlan.recommendedThreads, 4);
+        expect(multiPlan.isDirectUciWorker, isTrue);
+
+        const WebEngineCapabilities plainHttpCaps = WebEngineCapabilities(
+          crossOriginIsolated: false,
+          sharedArrayBuffer: false,
+          wasmSupported: true,
+          hardwareConcurrency: 8,
+        );
+        final WebEngineWorkerPlan singlePlan = resolveWebEngineWorkerPlan(
+          plainHttpCaps,
+        );
+        expect(singlePlan.isMultiThreadPrimary, isFalse);
+        expect(singlePlan.primaryScriptUrl, stockfishSingleThreadWorkerUrl);
+        expect(singlePlan.fallbackScriptUrl, isNull);
+        expect(singlePlan.transportLabel, 'stockfish-wasm-singlethread');
+        expect(singlePlan.recommendedThreads, 1);
+
+        final WebEngineWorkerPlan customLegacy = resolveWebEngineWorkerPlan(
+          plainHttpCaps,
+          customWorkerScriptUrl: 'stockfish_worker.js',
+        );
+        expect(customLegacy.primaryScriptUrl, 'stockfish_worker.js');
+        expect(customLegacy.isDirectUciWorker, isFalse);
       },
     );
   });

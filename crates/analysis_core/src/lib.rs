@@ -12,12 +12,14 @@ pub mod structure;
 pub mod types;
 
 pub use coach::{
-    build_grounded_fact_sheet, build_llm_coach_prompt, diagnose_candidate_move,
-    evaluate_gm_thinking_workflow, expected_win_pct_from_score, explain_position_with_adapter,
+    build_grounded_fact_sheet, build_llm_coach_prompt, build_llm_coach_prompt_for_persona,
+    diagnose_candidate_move, evaluate_gm_thinking_workflow, expected_win_pct_from_score,
+    explain_position_with_adapter, explain_position_with_persona, rank_candidate_moves,
     CandidateMoveDiagnosis, CandidateMoveEvalInput, CoachAdapter, CoachExplanationResponse,
-    CoachProviderKind, GmCandidateMoveInput, GmCandidateOutcome, GmWorkflowInput, GmWorkflowReport,
-    GroundedCoachFactSheet, GroundedLlmPromptPayload, GroundedPvSummary, MoveQualityTag,
-    OfflineGroundedCoach, OpponentReplyResource,
+    CoachPersona, CoachProviderKind, CoachVisualArrow, GmCandidateMoveInput, GmCandidateOutcome,
+    GmWorkflowInput, GmWorkflowReport, GroundedCoachFactSheet, GroundedLlmPromptPayload,
+    GroundedPvSummary, MoveQualityTag, OfflineGroundedCoach, OpponentReplyResource,
+    RankedCandidateMove,
 };
 
 pub use heatmaps::{attackers_to_square, compute_heatmaps_and_exchanges, evaluate_square_exchange};

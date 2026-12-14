@@ -3,28 +3,33 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../board/board_theme.dart';
+import '../curriculum/curriculum_models.dart';
 import 'adaptive_models.dart';
 import 'adaptive_training_controller.dart';
+import 'timed_tactical_panel.dart';
 
 enum _AdaptiveSubTab {
   queue,
+  timedTactics,
   analytics,
 }
 
-/// Stage 10.2 Adaptive Training Queue, Weakness Detection & Progress Analytics
-/// Dashboard powered by Rust FSRS scheduling and Mistake DNA profiling.
+/// Stage 10.2 Adaptive Training Queue, Subphase 15.1.2 Timed Tactical Modes
+/// (Puzzle Rush / Survival), Weakness Detection & Progress Analytics Dashboard.
 class AdaptiveAnalyticsPanel extends StatefulWidget {
   const AdaptiveAnalyticsPanel({
     super.key,
     required this.controller,
     required this.theme,
     this.onLoadCardFen,
+    this.onPresentationChanged,
     this.onClose,
   });
 
   final AdaptiveTrainingController controller;
   final StudioBoardTheme theme;
   final Future<void> Function(String fen)? onLoadCardFen;
+  final ValueChanged<LessonBoardPresentation?>? onPresentationChanged;
   final VoidCallback? onClose;
 
   @override
@@ -100,17 +105,28 @@ class _AdaptiveAnalyticsPanelState extends State<AdaptiveAnalyticsPanel> {
                     'Training Queue (${widget.controller.queue.length})',
                   ),
                   selected: _subTab == _AdaptiveSubTab.queue,
+                  onSelected: (_) {
+                    widget.onPresentationChanged?.call(null);
+                    setState(() => _subTab = _AdaptiveSubTab.queue);
+                  },
+                ),
+                ChoiceChip(
+                  key: const ValueKey<String>('adaptive_tab_timed_tactics'),
+                  avatar: const Icon(Icons.bolt_rounded, size: 15),
+                  label: const Text('Puzzle Rush / Survival'),
+                  selected: _subTab == _AdaptiveSubTab.timedTactics,
                   onSelected: (_) => setState(() {
-                    _subTab = _AdaptiveSubTab.queue;
+                    _subTab = _AdaptiveSubTab.timedTactics;
                   }),
                 ),
                 ChoiceChip(
                   key: const ValueKey<String>('adaptive_tab_analytics'),
                   label: const Text('Mistake DNA & Stats'),
                   selected: _subTab == _AdaptiveSubTab.analytics,
-                  onSelected: (_) => setState(() {
-                    _subTab = _AdaptiveSubTab.analytics;
-                  }),
+                  onSelected: (_) {
+                    widget.onPresentationChanged?.call(null);
+                    setState(() => _subTab = _AdaptiveSubTab.analytics);
+                  },
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey<String>('adaptive_advance_day_button'),
@@ -153,6 +169,14 @@ class _AdaptiveAnalyticsPanelState extends State<AdaptiveAnalyticsPanel> {
             const SizedBox(height: 10),
             switch (_subTab) {
               _AdaptiveSubTab.queue => _buildQueueTab(theme, mutedText, scheme),
+              _AdaptiveSubTab.timedTactics => TimedTacticalPanel(
+                controller: widget.controller,
+                theme: theme,
+                onPresentationChanged: widget.onPresentationChanged,
+                onViewMistakeDna: () => setState(() {
+                  _subTab = _AdaptiveSubTab.analytics;
+                }),
+              ),
               _AdaptiveSubTab.analytics =>
                 _buildAnalyticsTab(theme, mutedText, scheme),
             },

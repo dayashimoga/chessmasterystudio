@@ -3,8 +3,9 @@
 #![forbid(unsafe_code)]
 
 use chess_core::{
-    BoardSnapshot, CastlingRights, Color, CommittedTransition, DrawReason, GameStatus, LegalMove,
-    MoveIntent, PieceDelta, PieceKind, PlacedPiece, PreviewMoveIntent, Square, StudioError,
+    apply_legal_move, format_san, parse_fen, BoardSnapshot, BoardState, CastlingRights, Color,
+    CommittedTransition, DrawReason, GameStatus, LegalMove, MoveIntent, PieceDelta, PieceKind,
+    PlacedPiece, PreviewMoveIntent, Square, StudioError,
 };
 use serde::{Deserialize, Serialize};
 
@@ -416,7 +417,7 @@ impl CommittedTransitionDto {
             san: t.san.clone(),
             deltas: t.deltas.iter().map(PieceDeltaDto::from).collect(),
             snapshot: BoardSnapshotDto::from(&t.snapshot),
-            legal_moves: legal.iter().map(LegalMoveDto::from).collect(),
+            legal_moves: LegalMoveDto::vec_from_fen(&t.snapshot.fen, legal),
         }
     }
 }
@@ -430,6 +431,9 @@ pub struct LegalMoveDto {
     pub to: String,
     /// UCI move string.
     pub uci: String,
+    /// Canonical FIDE Standard Algebraic Notation computed by `chess_core::format_san`.
+    #[serde(default)]
+    pub san: Option<String>,
     /// Moving piece kind.
     pub piece: String,
     /// Promotion kind if this move is a promotion.
@@ -440,12 +444,49 @@ pub struct LegalMoveDto {
     pub is_castle: bool,
 }
 
+impl LegalMoveDto {
+    /// Converts `legal` moves on `board` into DTOs carrying authoritative FIDE SAN strings.
+    pub fn vec_from_board(board: &BoardState, legal: &[LegalMove]) -> Vec<Self> {
+        legal
+            .iter()
+            .map(|mv| {
+                let mut next = board.clone();
+                let san = apply_legal_move(&mut next, *mv)
+                    .ok()
+                    .and_then(|_| format_san(board, *mv, &next, legal).ok());
+                Self {
+                    from: mv.from.to_algebraic(),
+                    to: mv.to.to_algebraic(),
+                    uci: mv.to_uci(),
+                    san,
+                    piece: piece_str(mv.piece).to_owned(),
+                    promotion: mv.promotion.map(|p| piece_str(p).to_owned()),
+                    is_capture: mv.capture_square.is_some(),
+                    is_castle: mv.castle.is_some(),
+                }
+            })
+            .collect()
+    }
+
+    /// Converts `legal` moves at `fen` into DTOs carrying authoritative FIDE SAN strings.
+    pub fn vec_from_fen(fen: &str, legal: &[LegalMove]) -> Vec<Self> {
+        if legal.is_empty() {
+            return Vec::new();
+        }
+        match parse_fen(fen) {
+            Ok(board) => Self::vec_from_board(&board, legal),
+            Err(_) => legal.iter().map(Self::from).collect(),
+        }
+    }
+}
+
 impl From<&LegalMove> for LegalMoveDto {
     fn from(m: &LegalMove) -> Self {
         Self {
             from: m.from.to_algebraic(),
             to: m.to.to_algebraic(),
             uci: m.to_uci(),
+            san: None,
             piece: piece_str(m.piece).to_owned(),
             promotion: m.promotion.map(|p| piece_str(p).to_owned()),
             is_capture: m.capture_square.is_some(),

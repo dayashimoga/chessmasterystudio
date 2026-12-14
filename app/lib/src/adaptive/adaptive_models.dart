@@ -340,3 +340,172 @@ class AdaptiveQueueItemDto {
   final double priorityScore;
   final String reason;
 }
+
+/// Available Timed Tactical Modes (`Subphase 15.1.2`).
+enum TimedTacticsModeDto {
+  rush3m('rush_3m', '3-Min Rush', 180, 3),
+  rush5m('rush_5m', '5-Min Rush', 300, 3),
+  survival('survival', 'Survival (3 Strikes)', 0, 3);
+
+  const TimedTacticsModeDto(
+    this.wireName,
+    this.displayTitle,
+    this.durationSeconds,
+    this.maxStrikes,
+  );
+
+  final String wireName;
+  final String displayTitle;
+  final int durationSeconds;
+  final int maxStrikes;
+
+  bool get isTimed => durationSeconds > 0;
+
+  static TimedTacticsModeDto fromWire(String? raw) {
+    return switch (raw?.trim().toLowerCase()) {
+      'rush_5m' => TimedTacticsModeDto.rush5m,
+      'survival' => TimedTacticsModeDto.survival,
+      'rush_3m' || null || '' => TimedTacticsModeDto.rush3m,
+      final other => throw FormatException('Unknown TimedTacticsMode: $other'),
+    };
+  }
+}
+
+class TacticalLadderPuzzleDto {
+  const TacticalLadderPuzzleDto({
+    required this.moduleId,
+    required this.itemId,
+    required this.cardId,
+    required this.tier,
+    required this.title,
+    required this.motif,
+    required this.phase,
+    required this.initialFen,
+    this.goal,
+  });
+
+  factory TacticalLadderPuzzleDto.fromJson(Map<String, dynamic> json) {
+    return TacticalLadderPuzzleDto(
+      moduleId: json['module_id'] as String,
+      itemId: json['item_id'] as String,
+      cardId: json['card_id'] as String,
+      tier: (json['tier'] as num).toInt(),
+      title: json['title'] as String,
+      goal: json['goal'] as String?,
+      motif: json['motif'] as String,
+      phase: GamePhaseBucketDto.tryParse(json['phase'] as String?) ??
+          GamePhaseBucketDto.middlegame,
+      initialFen: json['initial_fen'] as String,
+    );
+  }
+
+  final String moduleId;
+  final String itemId;
+  final String cardId;
+  final int tier;
+  final String title;
+  final String? goal;
+  final String motif;
+  final GamePhaseBucketDto phase;
+  final String initialFen;
+}
+
+class TimedTacticalAttemptDto {
+  const TimedTacticalAttemptDto({
+    required this.moduleId,
+    required this.itemId,
+    required this.motif,
+    required this.phase,
+    required this.solved,
+    this.wrongMoves = 0,
+    this.solveTimeMs = 0,
+    this.hintsUsed = 0,
+  });
+
+  final String moduleId;
+  final String itemId;
+  final String motif;
+  final GamePhaseBucketDto phase;
+  final bool solved;
+  final int wrongMoves;
+  final int solveTimeMs;
+  final int hintsUsed;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'module_id': moduleId,
+      'item_id': itemId,
+      'motif': motif,
+      'phase': phase.wireValue,
+      'solved': solved,
+      'wrong_moves': wrongMoves,
+      'solve_time_ms': solveTimeMs,
+      'hints_used': hintsUsed,
+    };
+  }
+}
+
+class TimedTacticalRunSummaryDto {
+  const TimedTacticalRunSummaryDto({
+    required this.mode,
+    required this.solvedCount,
+    required this.failedCount,
+    required this.bestStreak,
+    required this.accuracyPct,
+    required this.elapsedMs,
+    required this.puzzlesPerMinute,
+    required this.recordedEvents,
+    required this.updatedCards,
+    required this.updatedProfile,
+    required this.updatedQueue,
+    required this.summary,
+  });
+
+  factory TimedTacticalRunSummaryDto.fromJson(Map<String, dynamic> json) {
+    return TimedTacticalRunSummaryDto(
+      mode: TimedTacticsModeDto.fromWire(json['mode'] as String?),
+      solvedCount: (json['solved_count'] as num).toInt(),
+      failedCount: (json['failed_count'] as num).toInt(),
+      bestStreak: (json['best_streak'] as num).toInt(),
+      accuracyPct: (json['accuracy_pct'] as num).toInt(),
+      elapsedMs: (json['elapsed_ms'] as num).toInt(),
+      puzzlesPerMinute: (json['puzzles_per_minute'] as num).toDouble(),
+      recordedEvents: (json['recorded_events'] as List<dynamic>)
+          .map(
+            (dynamic e) => StudyTelemetryEventDto.fromJson(
+              e as Map<String, dynamic>,
+            ),
+          )
+          .toList(growable: false),
+      updatedCards: (json['updated_cards'] as List<dynamic>)
+          .map(
+            (dynamic e) =>
+                FsrsCardStateDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+      updatedProfile: MistakeDnaProfileDto.fromJson(
+        json['updated_profile'] as Map<String, dynamic>,
+      ),
+      updatedQueue: (json['updated_queue'] as List<dynamic>)
+          .map(
+            (dynamic e) =>
+                AdaptiveQueueItemDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+      summary: json['summary'] as String,
+    );
+  }
+
+  final TimedTacticsModeDto mode;
+  final int solvedCount;
+  final int failedCount;
+  final int bestStreak;
+  final int accuracyPct;
+  final int elapsedMs;
+  final double puzzlesPerMinute;
+  final List<StudyTelemetryEventDto> recordedEvents;
+  final List<FsrsCardStateDto> updatedCards;
+  final MistakeDnaProfileDto updatedProfile;
+  final List<AdaptiveQueueItemDto> updatedQueue;
+  final String summary;
+}

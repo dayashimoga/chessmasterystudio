@@ -609,6 +609,83 @@ class AdaptiveTrainingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fetches the difficulty-ordered Timed Tactical puzzle ladder from Rust `study_core` (`Subphase 15.1.2`).
+  Future<List<TacticalLadderPuzzleDto>> loadTimedTacticalLadder() {
+    return bridge.getTimedTacticalLadder();
+  }
+
+  /// Ingests a completed Puzzle Rush or Survival run directly into FSRS cards,
+  /// custom drill specs, SQLite/Web persistence, and Mistake DNA telemetry (`Subphase 15.1.2`).
+  Future<TimedTacticalRunSummaryDto> ingestTimedTacticalRun({
+    required TimedTacticsModeDto mode,
+    required int elapsedMs,
+    required List<TimedTacticalAttemptDto> attempts,
+    List<TacticalLadderPuzzleDto> puzzleCatalog =
+        const <TacticalLadderPuzzleDto>[],
+  }) async {
+    if (!_initialized) {
+      await initializeSampleWorkspace();
+    }
+    _loading = true;
+    _errorMessage = null;
+    _safeNotify();
+    try {
+      for (final TacticalLadderPuzzleDto p in puzzleCatalog) {
+        _customCatalog[p.cardId] = AdaptiveStudyCardSpec(
+          cardId: p.cardId,
+          title: '${p.title} (Tier ${p.tier})',
+          prompt:
+              'Timed Tactical drill (${p.motif.replaceAll('_', ' ')}, goal: ${p.goal ?? 'solve'}).',
+          fen: p.initialFen,
+          phase: p.phase,
+          motif: p.motif,
+        );
+      }
+
+      final TimedTacticalRunSummaryDto result =
+          await bridge.completeTimedTacticalRun(
+        mode: mode,
+        currentDay: _currentDay,
+        elapsedMs: elapsedMs,
+        attempts: attempts,
+        existingCards: _cards,
+        existingEvents: _events,
+      );
+      if (_disposed) return result;
+
+      _cards
+        ..clear()
+        ..addAll(result.updatedCards);
+      _events.addAll(result.recordedEvents);
+      _profile = result.updatedProfile;
+      _queue = result.updatedQueue;
+      _statusMessage = result.summary;
+
+      final StudioDatabase? db = database;
+      if (db != null) {
+        try {
+          for (final FsrsCardStateDto card in result.updatedCards) {
+            await db.upsertFsrsCard(card);
+          }
+          for (final StudyTelemetryEventDto ev in result.recordedEvents) {
+            await db.upsertTelemetryEvent(ev);
+          }
+          if (_customCatalog.isNotEmpty) {
+            await db.saveCustomAdaptiveCatalog(
+              _customCatalog.values
+                  .map((AdaptiveStudyCardSpec s) => s.toJson())
+                  .toList(growable: false),
+            );
+          }
+        } catch (_) {}
+      }
+      return result;
+    } finally {
+      _loading = false;
+      _safeNotify();
+    }
+  }
+
   Future<void> _recomputeFromRust() async {
     final MistakeDnaProfileDto profile = await bridge.analyzeMistakeDna(
       events: _events,

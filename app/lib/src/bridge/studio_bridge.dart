@@ -126,6 +126,7 @@ abstract interface class StudioBridge {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   });
 
   Future<CandidateMoveDiagnosisDto> diagnoseCandidateMove({
@@ -142,12 +143,19 @@ abstract interface class StudioBridge {
     List<String> bestAlternativePv = const <String>[],
   });
 
+  /// Formats canonical FIDE SAN and ranks legal candidate moves via `analysis_core` (`Subphase 13.2.1`).
+  Future<List<RankedCandidateMoveDto>> rankCandidateMoves({
+    required String fen,
+    List<String> enginePvMoves = const <String>[],
+  });
+
   Future<GroundedLlmPromptDto> buildLlmCoachPrompt({
     required String fen,
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
     CandidateMoveDiagnosisDto? candidateDiagnosis,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   });
 
   Future<GmWorkflowReportDto> evaluateGmWorkflow({
@@ -286,6 +294,36 @@ abstract interface class StudioBridge {
   });
 
   Future<VideoRenderPlanDto> buildVideoRenderPlan(VideoRenderRequestDto request);
+
+  /// Returns 6-tier Mastery Certification progress & compiled exam items (`Subphase 15.1.1`).
+  Future<CertificationOverviewReportDto> getCertificationOverview({
+    List<String> completedModuleIds = const <String>[],
+    List<MasteryCertificateDto> earnedCertificates =
+        const <MasteryCertificateDto>[],
+  });
+
+  /// Grades a Mastery Certification assessment via Rust `study_core` (`Subphase 15.1.1`).
+  Future<CertificationExamOutcomeDto> evaluateCertificationExam({
+    required MasteryTierDto tier,
+    String? learnerName,
+    List<String> completedModuleIds = const <String>[],
+    required int issuedAtEpochMs,
+    required List<CertificationItemAttemptDto> attempts,
+  });
+
+  /// Returns the difficulty-ordered Timed Tactical puzzle ladder (`Subphase 15.1.2`).
+  Future<List<TacticalLadderPuzzleDto>> getTimedTacticalLadder();
+
+  /// Ingests a finished Puzzle Rush or Survival run into FSRS cards & Mistake DNA (`Subphase 15.1.2`).
+  Future<TimedTacticalRunSummaryDto> completeTimedTacticalRun({
+    required TimedTacticsModeDto mode,
+    required int currentDay,
+    required int elapsedMs,
+    required List<TimedTacticalAttemptDto> attempts,
+    required List<FsrsCardStateDto> existingCards,
+    required List<StudyTelemetryEventDto> existingEvents,
+    int maxQueueItems = 24,
+  });
 }
 
 /// Creates the platform-appropriate [`StudioBridge`] implementation.

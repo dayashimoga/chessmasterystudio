@@ -174,6 +174,7 @@ class NativeStudioBridge implements StudioBridge {
   late final _PayloadOnlyDart _getStudyAtlas;
   late final _PayloadOnlyDart _explainPosition;
   late final _PayloadOnlyDart _diagnoseCandidateMove;
+  late final _PayloadOnlyDart _rankCandidateMoves;
   late final _PayloadOnlyDart _buildLlmCoachPrompt;
   late final _PayloadOnlyDart _evaluateGmWorkflow;
   late final _PayloadOnlyDart _selectStyleMove;
@@ -199,6 +200,10 @@ class NativeStudioBridge implements StudioBridge {
   late final _PayloadOnlyDart _exportSyncBundle;
   late final _PayloadOnlyDart _verifyAndMergeSyncBundle;
   late final _PayloadOnlyDart _buildVideoRenderPlan;
+  late final _PayloadOnlyDart _getCertificationOverview;
+  late final _PayloadOnlyDart _evaluateCertificationExam;
+  late final _NoArgsDart _getTimedTacticalLadder;
+  late final _PayloadOnlyDart _completeTimedTacticalRun;
 
   @override
   Future<void> ensureInitialized() async {
@@ -306,6 +311,10 @@ class NativeStudioBridge implements StudioBridge {
         lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
       'studio_ffi_diagnose_candidate_move',
     );
+    _rankCandidateMoves =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_rank_candidate_moves',
+    );
     _buildLlmCoachPrompt =
         lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
       'studio_ffi_build_llm_coach_prompt',
@@ -399,6 +408,21 @@ class NativeStudioBridge implements StudioBridge {
     _buildVideoRenderPlan =
         lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
       'studio_ffi_build_video_render_plan',
+    );
+    _getCertificationOverview =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_get_certification_overview',
+    );
+    _evaluateCertificationExam =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_evaluate_certification_exam',
+    );
+    _getTimedTacticalLadder = lib.lookupFunction<_NoArgsNative, _NoArgsDart>(
+      'studio_ffi_get_timed_tactical_ladder',
+    );
+    _completeTimedTacticalRun =
+        lib.lookupFunction<_PayloadOnlyNative, _PayloadOnlyDart>(
+      'studio_ffi_complete_timed_tactical_run',
     );
   }
 
@@ -903,6 +927,7 @@ class NativeStudioBridge implements StudioBridge {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
@@ -910,6 +935,7 @@ class NativeStudioBridge implements StudioBridge {
       'engine_name': engineName,
       'pv_lines': pvLines.map((e) => e.toJson()).toList(),
       'focus_question': focusQuestion,
+      'persona': persona.wireName,
     });
     final (ptr, len) = _NativeScratch.allocUtf8(payload);
     try {
@@ -964,12 +990,40 @@ class NativeStudioBridge implements StudioBridge {
   }
 
   @override
+  Future<List<RankedCandidateMoveDto>> rankCandidateMoves({
+    required String fen,
+    List<String> enginePvMoves = const <String>[],
+  }) async {
+    await ensureInitialized();
+    final payload = jsonEncode(<String, dynamic>{
+      'fen': fen,
+      'engine_pv_moves': enginePvMoves,
+    });
+    final (ptr, len) = _NativeScratch.allocUtf8(payload);
+    try {
+      final raw = _consumeCString(_rankCandidateMoves(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) => (d as List<dynamic>)
+            .map(
+              (dynamic item) =>
+                  RankedCandidateMoveDto.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(growable: false),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
   Future<GroundedLlmPromptDto> buildLlmCoachPrompt({
     required String fen,
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
     CandidateMoveDiagnosisDto? candidateDiagnosis,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
@@ -978,6 +1032,7 @@ class NativeStudioBridge implements StudioBridge {
       'pv_lines': pvLines.map((e) => e.toJson()).toList(),
       'focus_question': focusQuestion,
       'candidate_diagnosis': candidateDiagnosis?.toJson(),
+      'persona': persona.wireName,
     });
     final (ptr, len) = _NativeScratch.allocUtf8(payload);
     try {
@@ -1542,6 +1597,111 @@ class NativeStudioBridge implements StudioBridge {
       return decodeBridgeEnvelope(
         raw,
         (d) => VideoRenderPlanDto.fromJson(d as Map<String, dynamic>),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
+  Future<CertificationOverviewReportDto> getCertificationOverview({
+    List<String> completedModuleIds = const <String>[],
+    List<MasteryCertificateDto> earnedCertificates =
+        const <MasteryCertificateDto>[],
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'completed_module_ids': completedModuleIds,
+      'earned_certificates':
+          earnedCertificates.map((c) => c.toJson()).toList(growable: false),
+    });
+    final (ptr, len) = _NativeScratch.allocUtf8(jsonPayload);
+    try {
+      final raw = _consumeCString(_getCertificationOverview(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) => CertificationOverviewReportDto.fromJson(
+          d as Map<String, dynamic>,
+        ),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
+  Future<CertificationExamOutcomeDto> evaluateCertificationExam({
+    required MasteryTierDto tier,
+    String? learnerName,
+    List<String> completedModuleIds = const <String>[],
+    required int issuedAtEpochMs,
+    required List<CertificationItemAttemptDto> attempts,
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'tier': tier.wireName,
+      'learner_name': learnerName,
+      'completed_module_ids': completedModuleIds,
+      'issued_at_epoch_ms': issuedAtEpochMs,
+      'attempts': attempts.map((a) => a.toJson()).toList(growable: false),
+    });
+    final (ptr, len) = _NativeScratch.allocUtf8(jsonPayload);
+    try {
+      final raw = _consumeCString(_evaluateCertificationExam(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) =>
+            CertificationExamOutcomeDto.fromJson(d as Map<String, dynamic>),
+      );
+    } finally {
+      _NativeScratch.freePtr(ptr);
+    }
+  }
+
+  @override
+  Future<List<TacticalLadderPuzzleDto>> getTimedTacticalLadder() async {
+    await ensureInitialized();
+    final raw = _consumeCString(_getTimedTacticalLadder());
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => (d as List<dynamic>)
+          .map(
+            (dynamic e) =>
+                TacticalLadderPuzzleDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  Future<TimedTacticalRunSummaryDto> completeTimedTacticalRun({
+    required TimedTacticsModeDto mode,
+    required int currentDay,
+    required int elapsedMs,
+    required List<TimedTacticalAttemptDto> attempts,
+    required List<FsrsCardStateDto> existingCards,
+    required List<StudyTelemetryEventDto> existingEvents,
+    int maxQueueItems = 24,
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'mode': mode.wireName,
+      'current_day': currentDay,
+      'elapsed_ms': elapsedMs,
+      'attempts': attempts.map((a) => a.toJson()).toList(growable: false),
+      'existing_cards':
+          existingCards.map((c) => c.toJson()).toList(growable: false),
+      'existing_events':
+          existingEvents.map((e) => e.toJson()).toList(growable: false),
+      'max_queue_items': maxQueueItems,
+    });
+    final (ptr, len) = _NativeScratch.allocUtf8(jsonPayload);
+    try {
+      final raw = _consumeCString(_completeTimedTacticalRun(ptr, len));
+      return decodeBridgeEnvelope(
+        raw,
+        (d) =>
+            TimedTacticalRunSummaryDto.fromJson(d as Map<String, dynamic>),
       );
     } finally {
       _NativeScratch.freePtr(ptr);

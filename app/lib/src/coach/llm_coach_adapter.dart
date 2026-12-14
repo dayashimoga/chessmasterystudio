@@ -99,6 +99,7 @@ class OptionalLlmCoachAdapter implements CoachAdapter {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     if (!_config.enabled) {
       throw StateError('Optional LLM adapter is currently disabled.');
@@ -115,12 +116,14 @@ class OptionalLlmCoachAdapter implements CoachAdapter {
       engineName: engineName,
       pvLines: pvLines,
       focusQuestion: focusQuestion,
+      persona: persona,
     );
     final GroundedLlmPromptDto prompt = await _bridge.buildLlmCoachPrompt(
       fen: fen,
       engineName: engineName,
       pvLines: pvLines,
       focusQuestion: focusQuestion,
+      persona: persona,
     );
 
     final Map<String, String> headers = <String, String>{};
@@ -163,6 +166,8 @@ class OptionalLlmCoachAdapter implements CoachAdapter {
       highlightedSquares:
           safeSquares.isNotEmpty ? safeSquares : base.highlightedSquares,
       factSheet: base.factSheet,
+      persona: persona,
+      visualArrows: base.visualArrows,
     );
   }
 

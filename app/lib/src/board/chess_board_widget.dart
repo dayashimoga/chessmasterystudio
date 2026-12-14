@@ -460,6 +460,12 @@ class _ChessBoardViewState extends State<ChessBoardView>
 
     final LogicalKeyboardKey key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
+      final bool hadActiveSelection = _pendingPromotion != null ||
+          _internalSelectedSquare != null ||
+          _keyboardCursorSquare != null;
+      if (!hadActiveSelection) {
+        return KeyEventResult.ignored;
+      }
       setState(() {
         _pendingPromotion = null;
         _internalSelectedSquare = null;

@@ -1,0 +1,276 @@
+{
+  "schemaVersion": "1.0.0",
+  "workspace": "chessmasterystudio",
+  "displayName": "Chess Mastery Studio Multi-Agent Workspace",
+  "contracts": [
+    "AGENTS.md",
+    "ENGINEERING_CONTRACT.md",
+    "AGENT_GUIDELINES.md",
+    ".antigravity/contracts/engineering-contract.md"
+  ],
+  "skillRegistries": [
+    ".agents/skills.json",
+    ".agents/skills",
+    ".antigravity/skills"
+  ],
+  "workflows": [
+    ".antigravity/workflows/subphase-delivery.md",
+    ".antigravity/workflows/architecture-feature-spec.md",
+    ".antigravity/workflows/multi-platform-release.md"
+  ],
+  "agents": [
+    {
+      "id": "product-architect",
+      "title": "Product & System Architect",
+      "definition": ".antigravity/agents/product-architect.md",
+      "aliases": [
+        ".agents/agents/product-architect.md"
+      ],
+      "ownedPaths": [
+        "REQUIREMENTS.md",
+        "ARCHITECTURE.md",
+        "CODEBASE_MAP.md",
+        "docs/adr/"
+      ],
+      "skills": [
+        "subphase-gate-protocol",
+        "flutter-rust-wasm-bridge"
+      ],
+      "workflows": [
+        ".antigravity/workflows/architecture-feature-spec.md",
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "chess-engine",
+      "title": "Chess Core & UCI Engine Engineer",
+      "definition": ".antigravity/agents/chess-engine.md",
+      "aliases": [
+        ".agents/agents/chess-core-engineer.md",
+        ".agents/agents/engine-analysis-engineer.md"
+      ],
+      "ownedPaths": [
+        "crates/chess_core/",
+        "crates/engine_uci/",
+        "crates/analysis_core/",
+        "CHESS_RULES.md",
+        "ENGINE_INTEGRATION.md"
+      ],
+      "skills": [
+        "chess-core-verification",
+        "engine-stockfish-isolation"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "learning-experience",
+      "title": "Learning Experience & AI Coach Engineer",
+      "definition": ".antigravity/agents/learning-experience.md",
+      "aliases": [
+        ".agents/agents/curriculum-educator.md",
+        ".agents/agents/ai-coach-engineer.md"
+      ],
+      "ownedPaths": [
+        "crates/study_core/",
+        "CURRICULUM.md",
+        "app/lib/src/curriculum/",
+        "app/lib/src/adaptive/",
+        "app/lib/src/coach/",
+        "app/lib/src/openings/",
+        "app/lib/src/labs/",
+        "app/lib/src/onboarding/"
+      ],
+      "skills": [
+        "adaptive-learning-authoring",
+        "chess-core-verification"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "ux-ui",
+      "title": "UX/UI & Accessibility Engineer",
+      "definition": ".antigravity/agents/ux-ui.md",
+      "aliases": [
+        ".agents/agents/flutter-ux-engineer.md"
+      ],
+      "ownedPaths": [
+        "UI_UX_GUIDELINES.md",
+        "app/lib/src/ui/",
+        "app/lib/src/board/board_theme.dart"
+      ],
+      "skills": [
+        "board-visual-verification",
+        "subphase-gate-protocol"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md",
+        ".antigravity/workflows/architecture-feature-spec.md"
+      ]
+    },
+    {
+      "id": "frontend",
+      "title": "Frontend Rendering, Visualization & Video Engineer",
+      "definition": ".antigravity/agents/frontend.md",
+      "aliases": [
+        ".agents/agents/board-rendering-engineer.md",
+        ".agents/agents/visualization-engineer.md"
+      ],
+      "ownedPaths": [
+        "app/lib/src/board/",
+        "app/lib/src/analysis/",
+        "app/lib/src/play/",
+        "app/lib/src/review/",
+        "app/lib/src/video/",
+        "app/lib/src/audio/",
+        "app/lib/src/state/",
+        "app/lib/src/engine/"
+      ],
+      "skills": [
+        "board-visual-verification",
+        "flutter-rust-wasm-bridge",
+        "engine-stockfish-isolation"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "backend",
+      "title": "Backend FFI, WASM & Persistence Engineer",
+      "definition": ".antigravity/agents/backend.md",
+      "aliases": [],
+      "ownedPaths": [
+        "crates/studio_ffi/",
+        "app/lib/src/bridge/",
+        "app/lib/src/storage/",
+        "app/web/wasm_bridge.js",
+        "app/web/stockfish_worker.js"
+      ],
+      "skills": [
+        "flutter-rust-wasm-bridge",
+        "engine-stockfish-isolation",
+        "license-and-gpl-audit"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "devops",
+      "title": "DevOps & CI Pipeline Engineer",
+      "definition": ".antigravity/agents/devops.md",
+      "aliases": [
+        ".agents/agents/devops-release-engineer.md"
+      ],
+      "ownedPaths": [
+        ".github/workflows/",
+        "BUILD_AND_RELEASE.md",
+        "Cargo.toml",
+        "deny.toml"
+      ],
+      "skills": [
+        "license-and-gpl-audit",
+        "release-provenance-checklist"
+      ],
+      "workflows": [
+        ".antigravity/workflows/multi-platform-release.md"
+      ]
+    },
+    {
+      "id": "qa",
+      "title": "Independent QA & Chess Rules Verifier",
+      "definition": ".antigravity/agents/qa.md",
+      "aliases": [
+        ".agents/agents/qa-reviewer.md",
+        ".agents/agents/pawn-movement-verifier.md"
+      ],
+      "ownedPaths": [
+        "TESTING.md",
+        "app/test/",
+        "crates/chess_core/tests/"
+      ],
+      "skills": [
+        "chess-core-verification",
+        "board-visual-verification",
+        "subphase-gate-protocol"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security & GPL Compliance Auditor",
+      "definition": ".antigravity/agents/security.md",
+      "aliases": [
+        ".agents/agents/security-licensing-auditor.md"
+      ],
+      "ownedPaths": [
+        "SECURITY.md",
+        "LICENSES.md",
+        "deny.toml",
+        "Cargo.lock",
+        "app/pubspec.yaml"
+      ],
+      "skills": [
+        "license-and-gpl-audit",
+        "engine-stockfish-isolation"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md",
+        ".antigravity/workflows/multi-platform-release.md"
+      ]
+    },
+    {
+      "id": "performance",
+      "title": "Performance & Frame-Budget Engineer",
+      "definition": ".antigravity/agents/performance.md",
+      "aliases": [
+        ".agents/agents/performance-engineer.md"
+      ],
+      "ownedPaths": [
+        "app/lib/src/performance/",
+        "app/lib/src/video/video_cpu_rasterizer.dart",
+        "app/lib/src/board/vector_piece_painter.dart"
+      ],
+      "skills": [
+        "board-visual-verification",
+        "chess-core-verification"
+      ],
+      "workflows": [
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    },
+    {
+      "id": "release-management",
+      "title": "Release Management & Documentation Steward",
+      "definition": ".antigravity/agents/release-management.md",
+      "aliases": [
+        ".agents/agents/documentation-steward.md"
+      ],
+      "ownedPaths": [
+        "ROADMAP.md",
+        "STATUS_REGISTER.md",
+        "TODO.md",
+        "CHANGELOG.md",
+        "README.md",
+        "USER_GUIDE.md",
+        "ONBOARDING.md",
+        "docs/PROJECT_WALKTHROUGH.md"
+      ],
+      "skills": [
+        "subphase-gate-protocol",
+        "release-provenance-checklist",
+        "license-and-gpl-audit"
+      ],
+      "workflows": [
+        ".antigravity/workflows/multi-platform-release.md",
+        ".antigravity/workflows/subphase-delivery.md"
+      ]
+    }
+  ]
+}

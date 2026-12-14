@@ -151,7 +151,7 @@ abstract final class VideoCpuRasterizer {
         kind: piece.kind,
         isWhite: piece.color == ChessColorDto.white,
         theme: theme,
-        minimalGeometric: pieceStyle == VectorPieceStyle.minimalGeometric,
+        pieceStyle: pieceStyle,
       );
     }
 
@@ -665,7 +665,7 @@ abstract final class VideoCpuRasterizer {
     required PieceKindDto kind,
     required bool isWhite,
     required StudioBoardTheme theme,
-    required bool minimalGeometric,
+    required VectorPieceStyle pieceStyle,
   }) {
     final Color fill = isWhite ? theme.whitePieceFill : theme.blackPieceFill;
     final Color stroke = isWhite ? theme.whitePieceStroke : theme.blackPieceStroke;
@@ -677,22 +677,326 @@ abstract final class VideoCpuRasterizer {
 
     Offset p(double nx, double ny) => Offset(cx + nx * s, cy + ny * s);
 
-    if (minimalGeometric) {
-      // Bold minimalist emblem
-      _fillCircle(rgba, w, h, cx, cy, s * 0.76, fill, stroke, sw);
-      final String glyph = switch (kind) {
-        PieceKindDto.king => 'K',
-        PieceKindDto.queen => 'Q',
-        PieceKindDto.rook => 'R',
-        PieceKindDto.bishop => 'B',
-        PieceKindDto.knight => 'N',
-        PieceKindDto.pawn => 'P',
-      };
-      final int tScale = math.max(1, (sqSize / 26.0).round());
-      _drawText(rgba, w, h, glyph, (cx - 2.5 * tScale).round(), (cy - 3.5 * tScale).round(), tScale, accent);
-      return;
+    switch (pieceStyle) {
+      case VectorPieceStyle.minimalGeometric:
+        _drawMinimalGeometricPiece(
+          rgba: rgba,
+          w: w,
+          h: h,
+          cx: cx,
+          cy: cy,
+          s: s,
+          sqSize: sqSize,
+          kind: kind,
+          fill: fill,
+          stroke: stroke,
+          sw: sw,
+          accent: accent,
+        );
+      case VectorPieceStyle.modernNeo:
+        _drawModernNeoPiece(
+          rgba: rgba,
+          w: w,
+          h: h,
+          cx: cx,
+          cy: cy,
+          s: s,
+          p: p,
+          kind: kind,
+          fill: fill,
+          stroke: stroke,
+          sw: sw,
+          accent: accent,
+        );
+      case VectorPieceStyle.classicStaunton:
+        _drawClassicStauntonPiece(
+          rgba: rgba,
+          w: w,
+          h: h,
+          cx: cx,
+          cy: cy,
+          s: s,
+          p: p,
+          kind: kind,
+          fill: fill,
+          stroke: stroke,
+          sw: sw,
+          accent: accent,
+        );
+      case VectorPieceStyle.tournamentClub:
+        _drawClassicStauntonPiece(
+          rgba: rgba,
+          w: w,
+          h: h,
+          cx: cx,
+          cy: cy,
+          s: s,
+          p: p,
+          kind: kind,
+          fill: fill,
+          stroke: stroke,
+          sw: sw,
+          accent: accent,
+        );
+        _drawTournamentClubAccents(
+          rgba: rgba,
+          w: w,
+          h: h,
+          cx: cx,
+          cy: cy,
+          s: s,
+          sw: sw,
+          accent: accent,
+        );
     }
+  }
 
+  static void _drawMinimalGeometricPiece({
+    required Uint8List rgba,
+    required int w,
+    required int h,
+    required double cx,
+    required double cy,
+    required double s,
+    required double sqSize,
+    required PieceKindDto kind,
+    required Color fill,
+    required Color stroke,
+    required double sw,
+    required Color accent,
+  }) {
+    _fillCircle(rgba, w, h, cx, cy, s * 0.76, fill, stroke, sw);
+    final String glyph = switch (kind) {
+      PieceKindDto.king => 'K',
+      PieceKindDto.queen => 'Q',
+      PieceKindDto.rook => 'R',
+      PieceKindDto.bishop => 'B',
+      PieceKindDto.knight => 'N',
+      PieceKindDto.pawn => 'P',
+    };
+    final int tScale = math.max(1, (sqSize / 26.0).round());
+    _drawText(
+      rgba,
+      w,
+      h,
+      glyph,
+      (cx - 2.5 * tScale).round(),
+      (cy - 3.5 * tScale).round(),
+      tScale,
+      accent,
+    );
+  }
+
+  /// Procedural geometric Modern Neo silhouettes matching `VectorPiecePainter._paintModernNeoPiece`.
+  static void _drawModernNeoPiece({
+    required Uint8List rgba,
+    required int w,
+    required int h,
+    required double cx,
+    required double cy,
+    required double s,
+    required Offset Function(double nx, double ny) p,
+    required PieceKindDto kind,
+    required Color fill,
+    required Color stroke,
+    required double sw,
+    required Color accent,
+  }) {
+    // Shared chamfered sleek base slab
+    _fillPoly(
+      rgba,
+      w,
+      h,
+      <Offset>[p(-0.62, 0.84), p(0.62, 0.84), p(0.56, 0.60), p(-0.56, 0.60)],
+      fill,
+      stroke,
+      sw,
+    );
+
+    switch (kind) {
+      case PieceKindDto.pawn:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[p(-0.42, 0.60), p(0.42, 0.60), p(0.20, -0.10), p(-0.20, -0.10)],
+          fill,
+          stroke,
+          sw,
+        );
+        _fillCircle(rgba, w, h, cx, cy - 0.44 * s, s * 0.36, fill, stroke, sw);
+        _drawSegment(
+          rgba,
+          w,
+          h,
+          cx - 0.22 * s,
+          cy - 0.46 * s,
+          cx - 0.12 * s,
+          cy - 0.60 * s,
+          sw,
+          accent,
+        );
+
+      case PieceKindDto.rook:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[p(-0.42, 0.60), p(0.42, 0.60), p(0.42, -0.36), p(-0.42, -0.36)],
+          fill,
+          stroke,
+          sw,
+        );
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[
+            p(-0.52, -0.36), p(0.52, -0.36), p(0.52, -0.74), p(0.26, -0.74),
+            p(0.26, -0.58), p(0.10, -0.58), p(0.10, -0.74), p(-0.10, -0.74),
+            p(-0.10, -0.58), p(-0.26, -0.58), p(-0.26, -0.74), p(-0.52, -0.74),
+          ],
+          fill,
+          stroke,
+          sw,
+        );
+        _drawSegment(rgba, w, h, cx - 0.34 * s, cy - 0.20 * s, cx + 0.34 * s, cy - 0.20 * s, sw, accent);
+
+      case PieceKindDto.bishop:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[p(-0.45, 0.60), p(0.45, 0.60), p(0.36, -0.14), p(0.0, -0.76), p(-0.36, -0.14)],
+          fill,
+          stroke,
+          sw,
+        );
+        _fillCircle(rgba, w, h, cx, cy - 0.86 * s, s * 0.12, fill, stroke, sw);
+        _drawSegment(rgba, w, h, cx - 0.17 * s, cy - 0.40 * s, cx + 0.17 * s, cy - 0.12 * s, sw, accent);
+
+      case PieceKindDto.knight:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[
+            p(-0.48, 0.60), p(0.48, 0.60), p(0.52, -0.04), p(0.32, -0.66),
+            p(0.12, -0.82), p(-0.28, -0.66), p(-0.68, -0.36), p(-0.62, -0.10),
+            p(-0.14, -0.18),
+          ],
+          fill,
+          stroke,
+          sw,
+        );
+        _fillCircle(rgba, w, h, cx - 0.20 * s, cy - 0.48 * s, math.max(1.9, s * 0.085), accent, accent, 0.4);
+
+      case PieceKindDto.queen:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[
+            p(-0.50, 0.60), p(0.50, 0.60), p(0.69, -0.48), p(0.28, -0.10),
+            p(0.0, -0.74), p(-0.28, -0.10), p(-0.69, -0.48),
+          ],
+          fill,
+          stroke,
+          sw,
+        );
+        for (final Offset orb in <Offset>[
+          p(-0.69, -0.58), p(0.0, -0.84), p(0.69, -0.58),
+        ]) {
+          _fillCircle(rgba, w, h, orb.dx, orb.dy, s * 0.11, fill, stroke, sw * 0.85);
+        }
+        _drawSegment(rgba, w, h, cx - 0.38 * s, cy + 0.38 * s, cx + 0.38 * s, cy + 0.38 * s, sw, accent);
+
+      case PieceKindDto.king:
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[
+            p(-0.50, 0.60), p(0.50, 0.60), p(0.62, -0.28),
+            p(0.0, -0.48), p(-0.62, -0.28),
+          ],
+          fill,
+          stroke,
+          sw,
+        );
+        // Sculpted cross finial blocks
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[p(-0.07, -0.50), p(0.07, -0.50), p(0.07, -0.94), p(-0.07, -0.94)],
+          fill,
+          stroke,
+          sw * 0.85,
+        );
+        _fillPoly(
+          rgba,
+          w,
+          h,
+          <Offset>[p(-0.22, -0.68), p(0.22, -0.68), p(0.22, -0.82), p(-0.22, -0.82)],
+          fill,
+          stroke,
+          sw * 0.85,
+        );
+        _drawSegment(rgba, w, h, cx - 0.38 * s, cy + 0.38 * s, cx + 0.38 * s, cy + 0.38 * s, sw, accent);
+    }
+  }
+
+  /// Weighted pedestal ring & crest medallion matching `VectorPiecePainter._paintTournamentClubAccents`.
+  static void _drawTournamentClubAccents({
+    required Uint8List rgba,
+    required int w,
+    required int h,
+    required double cx,
+    required double cy,
+    required double s,
+    required double sw,
+    required Color accent,
+  }) {
+    final double weightedSw = (sw * 1.35).clamp(1.6, 5.0);
+    _drawSegment(
+      rgba,
+      w,
+      h,
+      cx - 0.50 * s,
+      cy + 0.72 * s,
+      cx + 0.50 * s,
+      cy + 0.72 * s,
+      weightedSw,
+      accent,
+    );
+    _fillCircle(
+      rgba,
+      w,
+      h,
+      cx,
+      cy + 0.31 * s,
+      math.max(2.0, s * 0.095),
+      accent.withValues(alpha: 0.65),
+      accent,
+      0.6,
+    );
+  }
+
+  static void _drawClassicStauntonPiece({
+    required Uint8List rgba,
+    required int w,
+    required int h,
+    required double cx,
+    required double cy,
+    required double s,
+    required Offset Function(double nx, double ny) p,
+    required PieceKindDto kind,
+    required Color fill,
+    required Color stroke,
+    required double sw,
+    required Color accent,
+  }) {
     switch (kind) {
       case PieceKindDto.pawn:
         _fillPoly(

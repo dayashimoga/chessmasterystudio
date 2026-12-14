@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adaptive;
+pub mod certification;
 pub mod curriculum;
 pub mod exercise;
 pub mod knowledge;
@@ -13,6 +14,7 @@ pub mod prep;
 pub mod repertoire;
 pub mod review;
 pub mod storage;
+pub mod tactics_rush;
 pub mod video;
 
 pub use adaptive::{
@@ -20,6 +22,11 @@ pub use adaptive::{
     recommend_fsrs_rating_from_attempt, schedule_fsrs_review, AdaptiveQueueItem, FsrsCardState,
     FsrsParameters, FsrsRating, FsrsReviewOutcome, GamePhaseBucket, MistakeDnaAxisStats,
     MistakeDnaProfile, StudyTelemetryEvent,
+};
+pub use certification::{
+    evaluate_certification_exam, get_certification_overview, CertificationExamItemRef,
+    CertificationExamOutcome, CertificationExamRequest, CertificationItemAttempt,
+    CertificationOverviewReport, CertificationTierSummary, MasteryCertificate, MasteryTier,
 };
 pub use curriculum::{
     builtin_curriculum_modules, compile_curriculum_module_json, CheckpointSpec,
@@ -70,6 +77,10 @@ pub use storage::{
     GmGameProgressSyncEntry, GmOfflinePackSyncEntry, SavedPgnEntry, StudioSettingsSnapshot,
     StudioSyncBundle, StudioSyncPayload, SyncMergeReport, MAX_SYNC_BUNDLE_BYTES,
     SYNC_BUNDLE_SCHEMA_VERSION,
+};
+pub use tactics_rush::{
+    build_timed_tactical_ladder, evaluate_timed_tactical_run, TacticalLadderPuzzle,
+    TimedTacticalAttempt, TimedTacticalRunRequest, TimedTacticalRunSummary, TimedTacticsMode,
 };
 pub use video::{
     build_video_render_plan, VideoAspectPreset, VideoPlyFrameSpec, VideoRenderPlan,

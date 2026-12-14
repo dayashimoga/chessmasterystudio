@@ -969,8 +969,10 @@ abstract final class BoardThemeRegistry {
       'panel_surface': theme.panelSurface.toARGB32(),
       'panel_text': theme.panelText.toARGB32(),
       'brightness': theme.brightness == Brightness.dark ? 'dark' : 'light',
+      'texture': theme.texture.name,
       'piece_stroke_width': theme.pieceStrokeWidth,
       'is_colorblind_safe': theme.isColorblindSafe,
+      'is_high_contrast': theme.isHighContrast,
     };
   }
 
@@ -986,6 +988,11 @@ abstract final class BoardThemeRegistry {
     final String? bStr = json['brightness'] as String?;
     final Brightness b =
         bStr == 'dark' ? Brightness.dark : (bStr == 'light' ? Brightness.light : base.brightness);
+    final String? texStr = json['texture'] as String?;
+    final BoardSurfaceTexture tex = BoardSurfaceTexture.values.firstWhere(
+      (BoardSurfaceTexture t) => t.name == texStr,
+      orElse: () => base.texture,
+    );
     return base
         .copyWith(
           lightSquare: readColor('light_square', base.lightSquare),
@@ -1005,11 +1012,14 @@ abstract final class BoardThemeRegistry {
           panelSurface: readColor('panel_surface', base.panelSurface),
           panelText: readColor('panel_text', base.panelText),
           brightness: b,
+          texture: tex,
           pieceStrokeWidth:
               (json['piece_stroke_width'] as num?)?.toDouble() ??
                   base.pieceStrokeWidth,
           isColorblindSafe:
               json['is_colorblind_safe'] as bool? ?? base.isColorblindSafe,
+          isHighContrast:
+              json['is_high_contrast'] as bool? ?? base.isHighContrast,
         )
         .withWcagSafeForegrounds();
   }

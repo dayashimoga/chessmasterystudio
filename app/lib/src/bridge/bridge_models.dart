@@ -45,13 +45,13 @@ enum PieceKindDto {
   king;
 
   static PieceKindDto fromWire(String value) {
-    return switch (value) {
-      'pawn' => PieceKindDto.pawn,
-      'knight' => PieceKindDto.knight,
-      'bishop' => PieceKindDto.bishop,
-      'rook' => PieceKindDto.rook,
-      'queen' => PieceKindDto.queen,
-      'king' => PieceKindDto.king,
+    return switch (value.toLowerCase()) {
+      'pawn' || 'p' => PieceKindDto.pawn,
+      'knight' || 'n' => PieceKindDto.knight,
+      'bishop' || 'b' => PieceKindDto.bishop,
+      'rook' || 'r' => PieceKindDto.rook,
+      'queen' || 'q' => PieceKindDto.queen,
+      'king' || 'k' => PieceKindDto.king,
       _ => throw FormatException('Unknown PieceKindDto: $value'),
     };
   }
@@ -171,6 +171,7 @@ class LegalMoveDto {
     required this.from,
     required this.to,
     required this.uci,
+    this.san,
     required this.piece,
     required this.promotion,
     required this.isCapture,
@@ -182,6 +183,7 @@ class LegalMoveDto {
       from: json['from'] as String,
       to: json['to'] as String,
       uci: json['uci'] as String,
+      san: json['san'] as String?,
       piece: PieceKindDto.fromWire(json['piece'] as String),
       promotion: json['promotion'] != null
           ? PieceKindDto.fromWire(json['promotion'] as String)
@@ -194,10 +196,15 @@ class LegalMoveDto {
   final String from;
   final String to;
   final String uci;
+  final String? san;
   final PieceKindDto piece;
   final PieceKindDto? promotion;
   final bool isCapture;
   final bool isCastle;
+
+  /// Canonical FIDE SAN when supplied by Rust, falling back cleanly if omitted.
+  String get displaySan =>
+      (san != null && san!.trim().isNotEmpty) ? san! : '$from -> $to';
 }
 
 /// Move intent submitted by the UI to Rust `apply_move`.

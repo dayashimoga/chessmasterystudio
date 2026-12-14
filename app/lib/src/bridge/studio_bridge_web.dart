@@ -166,6 +166,9 @@ external JSString _wasmExplainPosition(JSString payloadJson);
 @JS('chessStudioWasm.diagnoseCandidateMove')
 external JSString _wasmDiagnoseCandidateMove(JSString payloadJson);
 
+@JS('chessStudioWasm.rankCandidateMoves')
+external JSString _wasmRankCandidateMoves(JSString payloadJson);
+
 @JS('chessStudioWasm.buildLlmCoachPrompt')
 external JSString _wasmBuildLlmCoachPrompt(JSString payloadJson);
 
@@ -240,6 +243,18 @@ external JSString _wasmVerifyAndMergeSyncBundle(JSString payloadJson);
 
 @JS('chessStudioWasm.buildVideoRenderPlan')
 external JSString _wasmBuildVideoRenderPlan(JSString payloadJson);
+
+@JS('chessStudioWasm.getCertificationOverview')
+external JSString _wasmGetCertificationOverview(JSString payloadJson);
+
+@JS('chessStudioWasm.evaluateCertificationExam')
+external JSString _wasmEvaluateCertificationExam(JSString payloadJson);
+
+@JS('chessStudioWasm.getTimedTacticalLadder')
+external JSString _wasmGetTimedTacticalLadder();
+
+@JS('chessStudioWasm.completeTimedTacticalRun')
+external JSString _wasmCompleteTimedTacticalRun(JSString payloadJson);
 
 /// Web WASM (`dart:js_interop` + `WebAssembly`) implementation of [`StudioBridge`].
 class WebStudioBridge implements StudioBridge {
@@ -645,6 +660,7 @@ class WebStudioBridge implements StudioBridge {
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
@@ -652,6 +668,7 @@ class WebStudioBridge implements StudioBridge {
       'engine_name': engineName,
       'pv_lines': pvLines.map((e) => e.toJson()).toList(),
       'focus_question': focusQuestion,
+      'persona': persona.wireName,
     });
     final raw = _wasmExplainPosition(payload.toJS).toDart;
     return decodeBridgeEnvelope(
@@ -696,12 +713,35 @@ class WebStudioBridge implements StudioBridge {
   }
 
   @override
+  Future<List<RankedCandidateMoveDto>> rankCandidateMoves({
+    required String fen,
+    List<String> enginePvMoves = const <String>[],
+  }) async {
+    await ensureInitialized();
+    final payload = jsonEncode(<String, dynamic>{
+      'fen': fen,
+      'engine_pv_moves': enginePvMoves,
+    });
+    final raw = _wasmRankCandidateMoves(payload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => (d as List<dynamic>)
+          .map(
+            (dynamic item) =>
+                RankedCandidateMoveDto.fromJson(item as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  @override
   Future<GroundedLlmPromptDto> buildLlmCoachPrompt({
     required String fen,
     String? engineName,
     List<GroundedPvSummaryDto> pvLines = const <GroundedPvSummaryDto>[],
     String? focusQuestion,
     CandidateMoveDiagnosisDto? candidateDiagnosis,
+    CoachPersonaDto persona = CoachPersonaDto.beginner,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
@@ -710,6 +750,7 @@ class WebStudioBridge implements StudioBridge {
       'pv_lines': pvLines.map((e) => e.toJson()).toList(),
       'focus_question': focusQuestion,
       'candidate_diagnosis': candidateDiagnosis?.toJson(),
+      'persona': persona.wireName,
     });
     final raw = _wasmBuildLlmCoachPrompt(payload.toJS).toDart;
     return decodeBridgeEnvelope(
@@ -1166,6 +1207,94 @@ class WebStudioBridge implements StudioBridge {
     return decodeBridgeEnvelope(
       raw,
       (d) => VideoRenderPlanDto.fromJson(d as Map<String, dynamic>),
+    );
+  }
+
+  @override
+  Future<CertificationOverviewReportDto> getCertificationOverview({
+    List<String> completedModuleIds = const <String>[],
+    List<MasteryCertificateDto> earnedCertificates =
+        const <MasteryCertificateDto>[],
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'completed_module_ids': completedModuleIds,
+      'earned_certificates':
+          earnedCertificates.map((c) => c.toJson()).toList(growable: false),
+    });
+    final raw = _wasmGetCertificationOverview(jsonPayload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => CertificationOverviewReportDto.fromJson(
+        d as Map<String, dynamic>,
+      ),
+    );
+  }
+
+  @override
+  Future<CertificationExamOutcomeDto> evaluateCertificationExam({
+    required MasteryTierDto tier,
+    String? learnerName,
+    List<String> completedModuleIds = const <String>[],
+    required int issuedAtEpochMs,
+    required List<CertificationItemAttemptDto> attempts,
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'tier': tier.wireName,
+      'learner_name': learnerName,
+      'completed_module_ids': completedModuleIds,
+      'issued_at_epoch_ms': issuedAtEpochMs,
+      'attempts': attempts.map((a) => a.toJson()).toList(growable: false),
+    });
+    final raw = _wasmEvaluateCertificationExam(jsonPayload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => CertificationExamOutcomeDto.fromJson(d as Map<String, dynamic>),
+    );
+  }
+
+  @override
+  Future<List<TacticalLadderPuzzleDto>> getTimedTacticalLadder() async {
+    await ensureInitialized();
+    final raw = _wasmGetTimedTacticalLadder().toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => (d as List<dynamic>)
+          .map(
+            (dynamic e) =>
+                TacticalLadderPuzzleDto.fromJson(e as Map<String, dynamic>),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  @override
+  Future<TimedTacticalRunSummaryDto> completeTimedTacticalRun({
+    required TimedTacticsModeDto mode,
+    required int currentDay,
+    required int elapsedMs,
+    required List<TimedTacticalAttemptDto> attempts,
+    required List<FsrsCardStateDto> existingCards,
+    required List<StudyTelemetryEventDto> existingEvents,
+    int maxQueueItems = 24,
+  }) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(<String, dynamic>{
+      'mode': mode.wireName,
+      'current_day': currentDay,
+      'elapsed_ms': elapsedMs,
+      'attempts': attempts.map((a) => a.toJson()).toList(growable: false),
+      'existing_cards':
+          existingCards.map((c) => c.toJson()).toList(growable: false),
+      'existing_events':
+          existingEvents.map((e) => e.toJson()).toList(growable: false),
+      'max_queue_items': maxQueueItems,
+    });
+    final raw = _wasmCompleteTimedTacticalRun(jsonPayload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => TimedTacticalRunSummaryDto.fromJson(d as Map<String, dynamic>),
     );
   }
 }
