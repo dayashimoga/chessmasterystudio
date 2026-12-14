@@ -8,10 +8,12 @@ pub mod exercise;
 pub mod knowledge;
 pub mod labs;
 pub mod master_games;
+mod master_games_catalog;
 pub mod prep;
 pub mod repertoire;
 pub mod review;
 pub mod storage;
+pub mod video;
 
 pub use adaptive::{
     analyze_mistake_dna_profile, fsrs_retrievability, rank_adaptive_review_queue,
@@ -42,8 +44,9 @@ pub use labs::{
 };
 pub use master_games::{
     builtin_master_games, inspect_endgame_tablebase_offline,
-    parse_verified_syzygy_tablebase_response, search_master_games, EndgameTablebaseReport,
-    MasterGameEntry, MasterGameMoveStep, TablebaseMoveCandidate,
+    parse_verified_syzygy_tablebase_response, search_master_games, search_master_games_filtered,
+    EndgameTablebaseReport, MasterGameEntry, MasterGameEra, MasterGameMoveStep,
+    MasterGamePredictionPoint, MasterGameVariationLine, TablebaseMoveCandidate,
 };
 pub use prep::{
     analyze_opponent_pgn_dossier, sample_opponent_prep_pgn, split_multi_game_pgn,
@@ -63,8 +66,14 @@ pub use review::{
 };
 pub use storage::{
     compute_sync_payload_checksum, export_verified_sync_bundle, validate_sync_endpoint_url,
-    verify_and_merge_sync_bundles, SavedPgnEntry, StudioSettingsSnapshot, StudioSyncBundle,
-    StudioSyncPayload, SyncMergeReport, MAX_SYNC_BUNDLE_BYTES, SYNC_BUNDLE_SCHEMA_VERSION,
+    verify_and_merge_sync_bundles, GmGameBookmarkSyncEntry, GmGameNoteSyncEntry,
+    GmGameProgressSyncEntry, GmOfflinePackSyncEntry, SavedPgnEntry, StudioSettingsSnapshot,
+    StudioSyncBundle, StudioSyncPayload, SyncMergeReport, MAX_SYNC_BUNDLE_BYTES,
+    SYNC_BUNDLE_SCHEMA_VERSION,
+};
+pub use video::{
+    build_video_render_plan, VideoAspectPreset, VideoPlyFrameSpec, VideoRenderPlan,
+    VideoRenderRequest, VideoResolutionPreset,
 };
 
 /// Returns the linked chess core contract version for `study_core`.

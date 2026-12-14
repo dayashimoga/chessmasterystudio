@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../board/board_arrows.dart';
 import '../board/board_theme.dart';
 import '../bridge/bridge_models.dart';
 import '../bridge/studio_bridge.dart';
+import '../curriculum/learning_path_models.dart';
 import '../engine/engine_controller.dart';
 import 'coach_adapter.dart';
 import 'coach_models.dart';
@@ -25,6 +27,13 @@ class CoachPanelWidget extends StatefulWidget {
     required this.theme,
     this.llmTransport,
     this.onCommitMove,
+    this.onArrowsChanged,
+    this.recommendedWeakMotif,
+    this.dueAdaptiveCount = 0,
+    this.onOpenRecommendedLesson,
+    this.onOpenRecommendedDrills,
+    this.onOpenRecommendedGmGame,
+    this.onLaunchSimulation,
   });
 
   final CoachAdapterRegistry registry;
@@ -34,6 +43,13 @@ class CoachPanelWidget extends StatefulWidget {
   final EngineController engineController;
   final Set<String> highlightedSquares;
   final ValueChanged<Set<String>> onHighlightSquares;
+  final ValueChanged<List<BoardArrowSpec>>? onArrowsChanged;
+  final String? recommendedWeakMotif;
+  final int dueAdaptiveCount;
+  final VoidCallback? onOpenRecommendedLesson;
+  final VoidCallback? onOpenRecommendedDrills;
+  final ValueChanged<String>? onOpenRecommendedGmGame;
+  final void Function(String fen, String title)? onLaunchSimulation;
   final StudioBoardTheme theme;
   final LlmJsonTransport? llmTransport;
   final Future<void> Function(
@@ -218,13 +234,60 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
         _candidateDiagnosis = diag;
         _diagnosedFen = snap.fen;
       });
+      _emitDiagnosisArrow(diag);
     } catch (e) {
       if (!mounted || token != _diagnosisToken) return;
       setState(() {
         _diagnosingMove = false;
-        _diagnosisError = 'Candidate diagnosis failed: $e';
+      _diagnosisError = 'Candidate diagnosis failed: $e';
       });
     }
+  }
+
+  void _emitDiagnosisArrow(CandidateMoveDiagnosisDto diag) {
+    final ValueChanged<List<BoardArrowSpec>>? cb = widget.onArrowsChanged;
+    if (cb == null) return;
+    final BoardArrowLayer layer = switch (diag.classification) {
+      MoveQualityTagDto.best || MoveQualityTagDto.excellent =>
+        BoardArrowLayer.best,
+      MoveQualityTagDto.good || MoveQualityTagDto.structuralOnly =>
+        BoardArrowLayer.instructional,
+      MoveQualityTagDto.inaccuracy => BoardArrowLayer.alternative,
+      MoveQualityTagDto.mistake || MoveQualityTagDto.blunder =>
+        BoardArrowLayer.threat,
+    };
+    cb(<BoardArrowSpec>[
+      BoardArrowSpec(
+        from: diag.from,
+        to: diag.to,
+        layer: layer,
+        label: diag.moveSan,
+      ),
+    ]);
+  }
+
+  List<LegalMoveDto> _topQuickCandidates() {
+    if (widget.legalMoves.isEmpty) return const <LegalMoveDto>[];
+    final List<LegalMoveDto> prioritized = <LegalMoveDto>[];
+    for (final LegalMoveDto m in widget.legalMoves) {
+      if (m.isCapture) prioritized.add(m);
+    }
+    for (final LegalMoveDto m in widget.legalMoves) {
+      if (!m.isCapture) prioritized.add(m);
+    }
+    return prioritized.take(4).toList(growable: false);
+  }
+
+  String _resolveRecommendedMotif(CoachExplanationDto? explanation) {
+    final String joined =
+        explanation?.tacticalAlerts.join(' ').toLowerCase() ?? '';
+    if (joined.contains('pin')) return 'pin';
+    if (joined.contains('fork')) return 'fork';
+    if (joined.contains('check')) return 'tactics';
+    if ((widget.recommendedWeakMotif ?? '').trim().isNotEmpty) {
+      return widget.recommendedWeakMotif!.trim();
+    }
+    return 'opening';
   }
 
   void _applyLlmConfig() {
@@ -614,7 +677,30 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
           ),
         ),
         const SizedBox(height: 8),
-        if (widget.legalMoves.isNotEmpty)
+        if (widget.legalMoves.isNotEmpty) ...<Widget>[
+          Wrap(
+            key: const ValueKey<String>('coach_quick_candidates_row'),
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final LegalMoveDto move in _topQuickCandidates())
+                ActionChip(
+                  key: ValueKey<String>('coach_quick_diag_${move.uci}'),
+                  avatar: const Icon(Icons.alt_route_rounded, size: 14),
+                  label: Text(
+                    '${move.piece.name[0].toUpperCase()}:${move.from}->${move.to}${move.isCapture ? "x" : ""}',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  onPressed: _diagnosingMove
+                      ? null
+                      : () {
+                          setState(() => _selectedCandidateUci = move.uci);
+                          _runDiagnoseCandidateMove();
+                        },
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Row(
             children: <Widget>[
               Expanded(
@@ -658,8 +744,8 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
                     : const Text('Diagnose'),
               ),
             ],
-          )
-        else
+          ),
+        ] else
           Text(
             'No legal candidate moves in current position.',
             style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
@@ -763,8 +849,118 @@ class _CoachPanelWidgetState extends State<CoachPanelWidget> {
             ),
           ),
         ],
+        const SizedBox(height: 12),
+        _buildRecommendationsCard(context, explanation),
         ],
       ],
+    );
+  }
+
+  Widget _buildRecommendationsCard(
+    BuildContext context,
+    CoachExplanationDto? explanation,
+  ) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final String focusMotif = _resolveRecommendedMotif(explanation);
+    final AcademyStage stage = AcademyStage.forTopicTag(focusMotif);
+    final bool hasActions =
+        widget.onOpenRecommendedLesson != null ||
+        widget.onOpenRecommendedDrills != null ||
+        widget.onOpenRecommendedGmGame != null ||
+        widget.onLaunchSimulation != null;
+
+    return Container(
+      key: const ValueKey<String>('coach_recommendations_card'),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.auto_awesome_outlined, size: 16, color: scheme.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Coach Study Plan · Focus: ${focusMotif.replaceAll('_', ' ')} (${stage.shortLabel})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.dueAdaptiveCount > 0
+                ? '${widget.dueAdaptiveCount} adaptive FSRS review card(s) due · Recommended GM Classic: ${stage.recommendedGmLabel}.'
+                : 'Recommended path: ${stage.title} · Pair this position with ${stage.recommendedGmLabel}.',
+            style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+          ),
+          if (hasActions) ...<Widget>[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                if (widget.onOpenRecommendedLesson != null)
+                  ActionChip(
+                    key: const ValueKey<String>('coach_rec_lesson_button'),
+                    avatar: const Icon(Icons.school_outlined, size: 14),
+                    label: Text(
+                      'Study ${stage.shortLabel} Lesson',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: widget.onOpenRecommendedLesson,
+                  ),
+                if (widget.onOpenRecommendedDrills != null)
+                  ActionChip(
+                    key: const ValueKey<String>('coach_rec_drills_button'),
+                    avatar: const Icon(Icons.insights_outlined, size: 14),
+                    label: Text(
+                      widget.dueAdaptiveCount > 0
+                          ? 'Practice Puzzles (${widget.dueAdaptiveCount} due)'
+                          : 'Practice FSRS Puzzles',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: widget.onOpenRecommendedDrills,
+                  ),
+                if (widget.onOpenRecommendedGmGame != null)
+                  ActionChip(
+                    key: const ValueKey<String>('coach_rec_gm_button'),
+                    avatar: const Icon(Icons.menu_book_outlined, size: 14),
+                    label: const Text(
+                      'Analyze Historic GM Game',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => widget.onOpenRecommendedGmGame!(
+                      stage.recommendedGmGameId,
+                    ),
+                  ),
+                if (widget.onLaunchSimulation != null)
+                  ActionChip(
+                    key: const ValueKey<String>('coach_rec_sim_button'),
+                    avatar: const Icon(Icons.sports_esports_outlined, size: 14),
+                    label: const Text(
+                      'Run Live Simulation',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () => widget.onLaunchSimulation!(
+                      stage.simulationFen,
+                      stage.simulationTitle,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -7,6 +7,7 @@
 pub mod coach;
 pub mod heatmaps;
 pub mod motifs;
+pub mod sparring;
 pub mod structure;
 pub mod types;
 
@@ -21,6 +22,7 @@ pub use coach::{
 
 pub use heatmaps::{attackers_to_square, compute_heatmaps_and_exchanges, evaluate_square_exchange};
 pub use motifs::{detect_forks, detect_hanging_pieces, detect_ray_motifs};
+pub use sparring::{select_builtin_sparring_move, BuiltinSparringMove, BuiltinSparringRequest};
 pub use structure::{analyze_board, analyze_fen, compute_king_safety, compute_pawn_structure};
 pub use types::{
     piece_material_cp, AnalysisColor, AnalysisPieceKind, AttackerRef, BatteryPair,

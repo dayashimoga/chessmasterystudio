@@ -2,8 +2,100 @@
 //! and Genuine Syzygy Endgame Tablebase Probe (`REQUIREMENTS.md` §FR-05,
 //! `ENGINE_INTEGRATION.md` §1, `CURRICULUM.md` Tier 9).
 
-use chess_core::{generate_legal_moves, parse_fen, parse_pgn, GameSession, GameStatus};
+use chess_core::{generate_legal_moves, parse_fen, parse_pgn, parse_san, GameSession, GameStatus};
 use serde::{Deserialize, Serialize};
+
+use crate::master_games_catalog::curated_master_game_seeds;
+
+/// Historical chess era classification for curated Grandmaster classics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MasterGameEra {
+    /// 19th-century dynamic initiative and sacrificial play (Morphy, Anderssen).
+    Romantic,
+    /// Positional principles, center control, and classical calculation (Steinitz, Lasker, Capablanca, Rubinstein).
+    #[default]
+    Classical,
+    /// Indirect wing/fianchetto pressure and blockade strategy (Nimzowitsch, Reti, Alekhine).
+    Hypermodern,
+    /// Deep dynamic-structural preparation and imbalance play (Botvinnik, Petrosian, Spassky, Fischer).
+    SovietSchool,
+    /// High-calculation dynamic complexity and modern engine-era accuracy (Karpov, Kasparov, Wei Yi).
+    ModernComputational,
+}
+
+impl MasterGameEra {
+    /// Canonical snake_case identifier for wire transport and database storage.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Romantic => "romantic",
+            Self::Classical => "classical",
+            Self::Hypermodern => "hypermodern",
+            Self::SovietSchool => "soviet_school",
+            Self::ModernComputational => "modern_computational",
+        }
+    }
+
+    /// Parses a wire/filter string case-insensitively into [`MasterGameEra`].
+    pub fn parse_filter(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "romantic" => Some(Self::Romantic),
+            "classical" => Some(Self::Classical),
+            "hypermodern" => Some(Self::Hypermodern),
+            "soviet_school" | "sovietschool" | "soviet" => Some(Self::SovietSchool),
+            "modern_computational" | "moderncomputational" | "modern" => {
+                Some(Self::ModernComputational)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Interactive "Guess the Move" training checkpoint inside a master game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MasterGamePredictionPoint {
+    /// 1-based mainline ply index that the learner is asked to predict.
+    pub ply: usize,
+    /// Canonical board FEN immediately before this ply (`chess_core`).
+    pub fen_before: String,
+    /// Side prompted to find the move (`"white"` or `"black"`).
+    pub side_to_move: String,
+    /// Master's actual FIDE SAN move (`moves[ply - 1].move_san`).
+    pub target_san: String,
+    /// Master's actual UCI move (`moves[ply - 1].move_uci`).
+    pub target_uci: String,
+    /// Prompt shown to the student at this critical decision.
+    pub prompt: String,
+    /// Optional strong alternative FIDE SAN moves validated by `chess_core::parse_san`.
+    #[serde(default)]
+    pub alt_sans: Vec<String>,
+    /// Optional strong alternative UCI moves matching `alt_sans`.
+    #[serde(default)]
+    pub alt_ucis: Vec<String>,
+    /// Three progressive hint tiers (strategic cue -> tactical motif -> direct clue).
+    pub hints: Vec<String>,
+    /// Grounded instructional rationale (`"instructional_illustration"`).
+    pub rationale: String,
+    /// Explicit honesty provenance (`"instructional_illustration"`).
+    pub annotation_source: String,
+}
+
+/// Annotated side variation (RAV branch) parsed directly from PGN via `chess_core`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MasterGameVariationLine {
+    /// Stable identifier within the game (`"var_1"`, ...).
+    pub id: String,
+    /// Concise variation title derived from branch anchor and comment.
+    pub title: String,
+    /// Mainline ply after which this variation branches (`0` = before 1st ply).
+    pub branch_at_ply: usize,
+    /// Canonical FEN of the mainline position where the branch diverges.
+    pub anchor_fen: String,
+    /// Explicit honesty provenance (`"instructional_illustration"`).
+    pub annotation_source: String,
+    /// Chronological move steps inside this side variation.
+    pub steps: Vec<MasterGameMoveStep>,
+}
 
 /// Single pre-validated half-move step inside a [`MasterGameEntry`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +119,9 @@ pub struct MasterGameMoveStep {
 pub struct MasterGameEntry {
     /// Stable game identifier.
     pub id: String,
+    /// Historical era bucket.
+    #[serde(default)]
+    pub era: MasterGameEra,
     /// Display title.
     pub title: String,
     /// White player name.
@@ -37,12 +132,27 @@ pub struct MasterGameEntry {
     pub event: String,
     /// Year (`1858`, `1889`, ...).
     pub year: u16,
+    /// ECO opening code (`"C41"`, `"D63"`, ...).
+    #[serde(default)]
+    pub eco: String,
+    /// Pedagogical difficulty tier (`"Beginner"`, `"Intermediate"`, `"Advanced"`, `"Master"`).
+    #[serde(default)]
+    pub difficulty_tier: String,
     /// Canonical PGN termination result (`"1-0"`, `"0-1"`, `"1/2-1/2"`, `"*"`).
     pub result: String,
     /// Opening name / motif label.
     pub opening: String,
     /// Searchable theme tags (`"development"`, `"bishop_pair"`, `"endgame"`, etc.).
     pub themes: Vec<String>,
+    /// Strategic/tactical concept tags (`"pin"`, `"minority_attack"`, `"zugzwang"`, etc.).
+    #[serde(default)]
+    pub concepts: Vec<String>,
+    /// Explicit score provenance and editorial annotation attribution.
+    #[serde(default)]
+    pub source_attribution: String,
+    /// Public-domain score & project commentary license notice.
+    #[serde(default)]
+    pub copyright_notice: String,
     /// Concise study takeaway.
     pub summary: String,
     /// Initial board FEN (standard start or endgame `SetUp` FEN).
@@ -51,6 +161,12 @@ pub struct MasterGameEntry {
     pub pgn: String,
     /// Chronological mainline move steps compiled by `chess_core`.
     pub moves: Vec<MasterGameMoveStep>,
+    /// Critical "Guess the Move" training checkpoints validated against `chess_core`.
+    #[serde(default)]
+    pub prediction_points: Vec<MasterGamePredictionPoint>,
+    /// PGN RAV side variations branching from mainline plies.
+    #[serde(default)]
+    pub side_lines: Vec<MasterGameVariationLine>,
 }
 
 /// Top candidate theoretical move reported by an authentic Syzygy Tablebase query.
@@ -120,80 +236,81 @@ struct RawLichessTablebaseResponse {
     moves: Vec<RawLichessTablebaseMove>,
 }
 
+fn build_move_step(ply: usize, node: &chess_core::VariationNode) -> MasterGameMoveStep {
+    let snap = node.board.to_snapshot(0);
+    // Side that played this move is the opposite of current `snap.side_to_move`.
+    let mover = match snap.side_to_move {
+        chess_core::Color::White => "black",
+        chess_core::Color::Black => "white",
+    };
+    MasterGameMoveStep {
+        ply,
+        move_san: node.san.clone().unwrap_or_else(|| "?".to_owned()),
+        move_uci: node.uci.clone().unwrap_or_default(),
+        side_to_move: mover.to_owned(),
+        fen_after: snap.fen,
+        comment: node.comment.clone(),
+    }
+}
+
+fn collect_side_lines(
+    nodes: &[chess_core::VariationNode],
+    mainline_node_indices: &[usize],
+) -> Vec<MasterGameVariationLine> {
+    let mut side_lines = Vec::new();
+    for (branch_at_ply, &parent_idx) in mainline_node_indices.iter().enumerate() {
+        let Some(parent_node) = nodes.get(parent_idx) else {
+            continue;
+        };
+        let anchor_fen = parent_node.board.to_snapshot(0).fen;
+        for branch_root in parent_node.children.iter().skip(1) {
+            let mut steps = Vec::new();
+            let mut cursor = Some(branch_root.0);
+            let mut var_ply = branch_at_ply;
+            while let Some(idx) = cursor {
+                let Some(node) = nodes.get(idx) else {
+                    break;
+                };
+                var_ply += 1;
+                steps.push(build_move_step(var_ply, node));
+                cursor = node.children.first().map(|n| n.0);
+            }
+            if steps.is_empty() {
+                continue;
+            }
+            let var_num = side_lines.len() + 1;
+            let first_step = &steps[0];
+            let move_num = branch_at_ply / 2 + 1;
+            let prefix = if first_step.side_to_move == "white" {
+                format!("{move_num}.")
+            } else {
+                format!("{move_num}...")
+            };
+            let title = format!(
+                "Variation after ply {branch_at_ply}: {prefix} {}",
+                first_step.move_san
+            );
+            side_lines.push(MasterGameVariationLine {
+                id: format!("var_{var_num}"),
+                title,
+                branch_at_ply,
+                anchor_fen: anchor_fen.clone(),
+                annotation_source: "instructional_illustration".to_owned(),
+                steps,
+            });
+        }
+    }
+    side_lines
+}
+
 /// Compiles and verifies all built-in annotated classics strictly via `chess_core::parse_pgn`.
 pub fn builtin_master_games() -> Result<Vec<MasterGameEntry>, String> {
-    let specs = [
-        (
-            "morphy_opera_1858",
-            "The Opera Game — Rapid Development & Back-Rank Deflection",
-            "Paul Morphy",
-            "Duke Karl / Count Isouard",
-            "Paris Opera",
-            1858u16,
-            "Philidor Defense (C41)",
-            vec!["development", "open_files", "sacrifice", "back_rank"],
-            "Morphy sacrifices material on every turn to keep Black's king uncastled, culminating in 16. Qb8+!! Nxb8 17. Rd8#.",
-            r#"[Event "Paris Opera"]
-[Site "Paris FRA"]
-[Date "1858.11.02"]
-[Round "?"]
-[White "Morphy, Paul"]
-[Black "Duke Karl / Count Isouard"]
-[Result "1-0"]
-
-1. e4 e5 2. Nf3 d6 3. d4 Bg4 {Pinning Nf3 prematurely weakens the dark squares and b7.} 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 {Double attack hitting f7 and b7 simultaneously.} Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 {Textbook piece sacrifice opening the central files against the uncastled king.} cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ {Decoy deflection removing the last d8 defender!} Nxb8 17. Rd8# 1-0
-"#,
-        ),
-        (
-            "lasker_bauer_1889",
-            "Lasker vs Bauer — Classical Double Bishop Sacrifice",
-            "Emanuel Lasker",
-            "Johann Hermann Bauer",
-            "Amsterdam",
-            1889u16,
-            "Bird's Opening (A03)",
-            vec!["bishop_pair", "king_safety", "sacrifice", "attack"],
-            "Lasker unleashes the archetypal double bishop sacrifice (15. Bxh7+ & 17. Bxg7) to strip Black's kingside pawn shield.",
-            r#"[Event "Amsterdam"]
-[Site "Amsterdam NED"]
-[Date "1889.08.26"]
-[Round "1"]
-[White "Lasker, Emanuel"]
-[Black "Bauer, Johann Hermann"]
-[Result "1-0"]
-
-1. f4 d5 2. e3 Nf6 3. b3 e6 4. Bb2 Be7 5. Bd3 b6 6. Nc3 Bb7 7. Nf3 Nbd7 8. O-O O-O 9. Ne2 c5 10. Ng3 Qc7 11. Ne5 Nxe5 12. Bxe5 Qc6 13. Qe2 a6 14. Nh5 Nxh5 15. Bxh7+ {First bishop sacrifice opening the h-file toward the Black king.} Kxh7 16. Qxh5+ Kg8 17. Bxg7 {Second bishop sacrifice destroying all remaining king shelter.} Kxg7 18. Qg4+ Kh7 19. Rf3 e5 20. Rh3+ Qh6 21. Rxh6+ Kxh6 22. Qd7 1-0
-"#,
-        ),
-        (
-            "lucena_rook_masterpiece",
-            "Classical Lucena Bridge Technique (Theoretical Study)",
-            "White Technique",
-            "Black Defense",
-            "Endgame Classics",
-            1924u16,
-            "Lucena Rook Endgame",
-            vec!["endgame", "rook_activity", "bridge", "promotion"],
-            "Canonical Lucena technique: White drives Black's king away, lifts the rook to the 4th rank, steps out with the king, and shields checks via 7. Rd4!.",
-            r#"[Event "Classical Rook Endgame"]
-[Site "Endgame Archive"]
-[Date "1924.??.??"]
-[Round "?"]
-[White "White Technique"]
-[Black "Black Defense"]
-[Result "1-0"]
-[SetUp "1"]
-[FEN "3K4/3P4/5k2/8/8/8/1R6/3r4 w - - 0 1"]
-
-1. Rf2+ Kg7 2. Rf4 {Building the 4th-rank Lucena Bridge before exposing the king.} Rd2 3. Kc7 Rc2+ 4. Kd6 Rd2+ 5. Ke6 Re2+ 6. Kd5 Rd2+ 7. Rd4 {Shielding the final check cleanly so d8=Q cannot be stopped.} 1-0
-"#,
-        ),
-    ];
-
-    let mut out = Vec::with_capacity(specs.len());
-    for (id, title, white, black, event, year, opening, themes, summary, pgn) in specs {
-        let game =
-            parse_pgn(pgn).map_err(|e| format!("failed to compile master game '{id}': {e:?}"))?;
+    let seeds = curated_master_game_seeds();
+    let mut out = Vec::with_capacity(seeds.len());
+    for seed in seeds {
+        let id = seed.id;
+        let game = parse_pgn(seed.pgn)
+            .map_err(|e| format!("failed to compile master game '{id}': {e:?}"))?;
         let nodes = game.session.nodes();
         let root_fen = nodes
             .first()
@@ -203,44 +320,91 @@ pub fn builtin_master_games() -> Result<Vec<MasterGameEntry>, String> {
             .fen;
 
         let mut moves = Vec::new();
+        let mut mainline_node_indices = Vec::new();
         let mut cursor = Some(0usize);
         let mut ply = 0usize;
         while let Some(idx) = cursor {
-            let node = &nodes[idx];
+            let node = nodes
+                .get(idx)
+                .ok_or_else(|| format!("dangling node index {idx} in '{id}'"))?;
+            mainline_node_indices.push(idx);
             if idx > 0 {
                 ply += 1;
-                let snap = node.board.to_snapshot(0);
-                // Side that played this move is opposite of current `snap.side_to_move`.
-                let mover = match snap.side_to_move {
-                    chess_core::Color::White => "black",
-                    chess_core::Color::Black => "white",
-                };
-                moves.push(MasterGameMoveStep {
-                    ply,
-                    move_san: node.san.clone().unwrap_or_else(|| "?".to_owned()),
-                    move_uci: node.uci.clone().unwrap_or_default(),
-                    side_to_move: mover.to_owned(),
-                    fen_after: snap.fen,
-                    comment: node.comment.clone(),
-                });
+                moves.push(build_move_step(ply, node));
             }
             cursor = node.children.first().map(|n| n.0);
         }
 
+        let side_lines = collect_side_lines(nodes, &mainline_node_indices);
+        let mut prediction_points = Vec::with_capacity(seed.predictions.len());
+        for pred in seed.predictions {
+            if pred.ply == 0 || pred.ply > moves.len() {
+                return Err(format!(
+                    "prediction ply {} out of range (1..={}) in '{id}'",
+                    pred.ply,
+                    moves.len()
+                ));
+            }
+            let target_step = &moves[pred.ply - 1];
+            let parent_idx = *mainline_node_indices.get(pred.ply - 1).ok_or_else(|| {
+                format!(
+                    "missing parent mainline node for ply {} in '{id}'",
+                    pred.ply
+                )
+            })?;
+            let parent_node = &nodes[parent_idx];
+            let fen_before = parent_node.board.to_snapshot(0).fen;
+
+            let mut alt_sans = Vec::with_capacity(pred.alt_sans.len());
+            let mut alt_ucis = Vec::with_capacity(pred.alt_sans.len());
+            for alt_san in pred.alt_sans {
+                let legal = parse_san(&parent_node.board, alt_san).map_err(|e| {
+                    format!(
+                        "invalid alt SAN '{alt_san}' at ply {} in '{id}': {e:?}",
+                        pred.ply
+                    )
+                })?;
+                alt_sans.push((*alt_san).to_owned());
+                alt_ucis.push(legal.to_uci());
+            }
+
+            prediction_points.push(MasterGamePredictionPoint {
+                ply: pred.ply,
+                fen_before,
+                side_to_move: target_step.side_to_move.clone(),
+                target_san: target_step.move_san.clone(),
+                target_uci: target_step.move_uci.clone(),
+                prompt: pred.prompt.to_owned(),
+                alt_sans,
+                alt_ucis,
+                hints: pred.hints.iter().map(|h| (*h).to_owned()).collect(),
+                rationale: pred.rationale.to_owned(),
+                annotation_source: "instructional_illustration".to_owned(),
+            });
+        }
+
         out.push(MasterGameEntry {
             id: id.to_owned(),
-            title: title.to_owned(),
-            white: white.to_owned(),
-            black: black.to_owned(),
-            event: event.to_owned(),
-            year,
+            era: seed.era,
+            title: seed.title.to_owned(),
+            white: seed.white.to_owned(),
+            black: seed.black.to_owned(),
+            event: seed.event.to_owned(),
+            year: seed.year,
+            eco: seed.eco.to_owned(),
+            difficulty_tier: seed.difficulty_tier.to_owned(),
             result: game.result.as_str().to_owned(),
-            opening: opening.to_owned(),
-            themes: themes.into_iter().map(ToOwned::to_owned).collect(),
-            summary: summary.to_owned(),
+            opening: seed.opening.to_owned(),
+            themes: seed.themes.iter().map(|t| (*t).to_owned()).collect(),
+            concepts: seed.concepts.iter().map(|c| (*c).to_owned()).collect(),
+            source_attribution: seed.source_attribution.to_owned(),
+            copyright_notice: seed.copyright_notice.to_owned(),
+            summary: seed.summary.to_owned(),
             start_fen: root_fen,
-            pgn: pgn.to_owned(),
+            pgn: seed.pgn.to_owned(),
             moves,
+            prediction_points,
+            side_lines,
         });
     }
     Ok(out)
@@ -251,32 +415,76 @@ pub fn search_master_games(
     query: Option<&str>,
     theme: Option<&str>,
 ) -> Result<Vec<MasterGameEntry>, String> {
+    search_master_games_filtered(query, theme, None, None, None, None)
+}
+
+/// Filters built-in master games by optional `query`, `theme`, `era`, `concept`,
+/// `player`, and `opening`/`ECO`.
+pub fn search_master_games_filtered(
+    query: Option<&str>,
+    theme: Option<&str>,
+    era: Option<MasterGameEra>,
+    concept: Option<&str>,
+    player: Option<&str>,
+    opening: Option<&str>,
+) -> Result<Vec<MasterGameEntry>, String> {
     let all = builtin_master_games()?;
-    let q = query
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty());
-    let t = theme
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty());
+    let norm = |opt: Option<&str>| {
+        opt.map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+    };
+    let q = norm(query);
+    let t = norm(theme);
+    let c = norm(concept);
+    let p = norm(player);
+    let o = norm(opening);
 
     Ok(all
         .into_iter()
         .filter(|g| {
+            let matches_era = era.is_none_or(|target| g.era == target);
             let matches_theme = t.as_ref().is_none_or(|needle| {
                 g.themes
                     .iter()
                     .any(|tag| tag.to_ascii_lowercase() == *needle)
+            });
+            let matches_concept = c.as_ref().is_none_or(|needle| {
+                g.concepts
+                    .iter()
+                    .any(|tag| tag.to_ascii_lowercase() == *needle)
+                    || g.themes
+                        .iter()
+                        .any(|tag| tag.to_ascii_lowercase() == *needle)
+            });
+            let matches_player = p.as_ref().is_none_or(|needle| {
+                g.white.to_ascii_lowercase().contains(needle)
+                    || g.black.to_ascii_lowercase().contains(needle)
+            });
+            let matches_opening = o.as_ref().is_none_or(|needle| {
+                g.opening.to_ascii_lowercase().contains(needle)
+                    || g.eco.to_ascii_lowercase().contains(needle)
             });
             let matches_query = q.as_ref().is_none_or(|needle| {
                 g.title.to_ascii_lowercase().contains(needle)
                     || g.white.to_ascii_lowercase().contains(needle)
                     || g.black.to_ascii_lowercase().contains(needle)
                     || g.opening.to_ascii_lowercase().contains(needle)
+                    || g.eco.to_ascii_lowercase().contains(needle)
+                    || g.event.to_ascii_lowercase().contains(needle)
+                    || g.summary.to_ascii_lowercase().contains(needle)
                     || g.themes
                         .iter()
                         .any(|tag| tag.to_ascii_lowercase().contains(needle))
+                    || g.concepts
+                        .iter()
+                        .any(|tag| tag.to_ascii_lowercase().contains(needle))
             });
-            matches_theme && matches_query
+            matches_era
+                && matches_theme
+                && matches_concept
+                && matches_player
+                && matches_opening
+                && matches_query
         })
         .collect())
 }

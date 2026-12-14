@@ -13,6 +13,7 @@ import '../openings/repertoire_models.dart';
 import '../play/play_models.dart';
 import '../review/review_models.dart';
 import '../storage/storage_models.dart';
+import '../video/video_models.dart';
 import 'bridge_models.dart';
 import 'studio_bridge.dart';
 
@@ -174,6 +175,9 @@ external JSString _wasmEvaluateGmWorkflow(JSString payloadJson);
 @JS('chessStudioWasm.selectStyleMove')
 external JSString _wasmSelectStyleMove(JSString payloadJson);
 
+@JS('chessStudioWasm.selectSparringMove')
+external JSString _wasmSelectSparringMove(JSString payloadJson);
+
 @JS('chessStudioWasm.evaluatePostGameReview')
 external JSString _wasmEvaluatePostGameReview(JSString payloadJson);
 
@@ -233,6 +237,9 @@ external JSString _wasmExportSyncBundle(JSString payloadJson);
 
 @JS('chessStudioWasm.verifyAndMergeSyncBundle')
 external JSString _wasmVerifyAndMergeSyncBundle(JSString payloadJson);
+
+@JS('chessStudioWasm.buildVideoRenderPlan')
+external JSString _wasmBuildVideoRenderPlan(JSString payloadJson);
 
 /// Web WASM (`dart:js_interop` + `WebAssembly`) implementation of [`StudioBridge`].
 class WebStudioBridge implements StudioBridge {
@@ -760,6 +767,27 @@ class WebStudioBridge implements StudioBridge {
   }
 
   @override
+  Future<BuiltinSparringMoveDto> selectSparringMove({
+    required String fen,
+    required OpponentDifficultyPresetDto difficulty,
+    required OpponentPlayingStyleDto style,
+    int seed = 0,
+  }) async {
+    await ensureInitialized();
+    final payload = jsonEncode(<String, dynamic>{
+      'fen': fen,
+      'difficulty': difficulty.sparringWireName,
+      'style': style.wireName,
+      'seed': seed,
+    });
+    final raw = _wasmSelectSparringMove(payload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => BuiltinSparringMoveDto.fromJson(d as Map<String, dynamic>),
+    );
+  }
+
+  @override
   Future<PostGameReviewReportDto> evaluatePostGameReview({
     String? engineName,
     required List<ReviewPlyEvalInputDto> plies,
@@ -904,11 +932,19 @@ class WebStudioBridge implements StudioBridge {
   Future<List<MasterGameEntryDto>> listMasterGames({
     String? query,
     String? theme,
+    MasterGameEraDto? era,
+    String? concept,
+    String? player,
+    String? opening,
   }) async {
     await ensureInitialized();
     final payload = jsonEncode(<String, dynamic>{
       'query': query,
       'theme': theme,
+      'era': era?.wireName,
+      'concept': concept,
+      'player': player,
+      'opening': opening,
     });
     final raw = _wasmListMasterGames(payload.toJS).toDart;
     return decodeBridgeEnvelope(
@@ -1117,6 +1153,19 @@ class WebStudioBridge implements StudioBridge {
     return decodeBridgeEnvelope(
       raw,
       (d) => SyncMergeReportDto.fromJson(d as Map<String, dynamic>),
+    );
+  }
+
+  @override
+  Future<VideoRenderPlanDto> buildVideoRenderPlan(
+    VideoRenderRequestDto request,
+  ) async {
+    await ensureInitialized();
+    final jsonPayload = jsonEncode(request.toJson());
+    final raw = _wasmBuildVideoRenderPlan(jsonPayload.toJS).toDart;
+    return decodeBridgeEnvelope(
+      raw,
+      (d) => VideoRenderPlanDto.fromJson(d as Map<String, dynamic>),
     );
   }
 }

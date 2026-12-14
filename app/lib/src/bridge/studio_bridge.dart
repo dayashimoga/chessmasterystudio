@@ -12,6 +12,7 @@ import '../openings/repertoire_models.dart';
 import '../play/play_models.dart';
 import '../review/review_models.dart';
 import '../storage/storage_models.dart';
+import '../video/video_models.dart';
 import 'bridge_models.dart';
 import 'studio_bridge_native.dart'
     if (dart.library.js_interop) 'studio_bridge_web.dart' as platform_bridge;
@@ -165,6 +166,15 @@ abstract interface class StudioBridge {
     required OpponentPlayingStyleDto style,
   });
 
+  /// Selects a FIDE-legal move from Rust `analysis_core::sparring` with
+  /// explicit non-Stockfish `"builtin_offline_sparring"` provenance (`12.1.1`).
+  Future<BuiltinSparringMoveDto> selectSparringMove({
+    required String fen,
+    required OpponentDifficultyPresetDto difficulty,
+    required OpponentPlayingStyleDto style,
+    int seed = 0,
+  });
+
   Future<PostGameReviewReportDto> evaluatePostGameReview({
     String? engineName,
     required List<ReviewPlyEvalInputDto> plies,
@@ -209,6 +219,10 @@ abstract interface class StudioBridge {
   Future<List<MasterGameEntryDto>> listMasterGames({
     String? query,
     String? theme,
+    MasterGameEraDto? era,
+    String? concept,
+    String? player,
+    String? opening,
   });
 
   Future<EndgameTablebaseReportDto> inspectTablebasePosition(String fen);
@@ -270,6 +284,8 @@ abstract interface class StudioBridge {
     required String mergeDeviceId,
     required int mergedAtEpochMs,
   });
+
+  Future<VideoRenderPlanDto> buildVideoRenderPlan(VideoRenderRequestDto request);
 }
 
 /// Creates the platform-appropriate [`StudioBridge`] implementation.

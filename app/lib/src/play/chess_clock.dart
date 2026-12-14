@@ -20,6 +20,13 @@ class ChessClockController extends ChangeNotifier {
   ChessColorDto? _flaggedColor;
   Timer? _ticker;
   DateTime? _lastTickAt;
+  bool _disposed = false;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   TimeControlPresetDto get preset => _preset;
   bool get isTimed => _preset.isTimed;
@@ -28,6 +35,7 @@ class ChessClockController extends ChangeNotifier {
   ChessColorDto? get activeTurn => _activeTurn;
   ChessColorDto? get flaggedColor => _flaggedColor;
   bool get isRunning => _activeTurn != null && _flaggedColor == null && isTimed;
+  bool get isPaused => isTimed && _activeTurn == null && _flaggedColor == null;
 
   void configure(TimeControlPresetDto preset) {
     stop();
@@ -36,7 +44,7 @@ class ChessClockController extends ChangeNotifier {
     _whiteRemainingMs = base;
     _blackRemainingMs = base;
     _flaggedColor = null;
-    notifyListeners();
+    _safeNotify();
   }
 
   void startForTurn(ChessColorDto turn) {
@@ -48,7 +56,7 @@ class ChessClockController extends ChangeNotifier {
       const Duration(milliseconds: 100),
       (_) => _onPeriodicTick(),
     );
-    notifyListeners();
+    _safeNotify();
   }
 
   void onMoveCommitted(ChessColorDto sideWhoMoved) {
@@ -89,8 +97,10 @@ class ChessClockController extends ChangeNotifier {
         stop(notify: false);
       }
     }
-    notifyListeners();
+    _safeNotify();
   }
+
+  void pause({bool notify = true}) => stop(notify: notify);
 
   void stop({bool notify = true}) {
     _ticker?.cancel();
@@ -98,7 +108,7 @@ class ChessClockController extends ChangeNotifier {
     _activeTurn = null;
     _lastTickAt = null;
     if (notify) {
-      notifyListeners();
+      _safeNotify();
     }
   }
 
@@ -116,6 +126,7 @@ class ChessClockController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _ticker?.cancel();
     _ticker = null;
     super.dispose();

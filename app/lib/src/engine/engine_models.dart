@@ -302,3 +302,168 @@ class EngineOptionsDto {
         'skill_level': skillLevel,
       };
 }
+
+/// Structured cross-platform engine availability and candidate path diagnostics.
+class EngineDiscoveryReportDto {
+  const EngineDiscoveryReportDto({
+    required this.platform,
+    required this.arch,
+    required this.subprocessSupported,
+    required this.discoveredPath,
+    required this.isExecutable,
+    required this.sha256Hex,
+    required this.probedCandidates,
+    required this.guidance,
+  });
+
+  factory EngineDiscoveryReportDto.fromJson(Map<String, dynamic> json) {
+    return EngineDiscoveryReportDto(
+      platform: json['platform'] as String? ?? 'unknown',
+      arch: json['arch'] as String? ?? 'unknown',
+      subprocessSupported: json['subprocess_supported'] as bool? ?? false,
+      discoveredPath: json['discovered_path'] as String?,
+      isExecutable: json['is_executable'] as bool? ?? false,
+      sha256Hex: json['sha256_hex'] as String?,
+      probedCandidates: (json['probed_candidates'] as List<dynamic>? ??
+              const <dynamic>[])
+          .cast<String>(),
+      guidance: json['guidance'] as String? ?? '',
+    );
+  }
+
+  final String platform;
+  final String arch;
+  final bool subprocessSupported;
+  final String? discoveredPath;
+  final bool isExecutable;
+  final String? sha256Hex;
+  final List<String> probedCandidates;
+  final String guidance;
+}
+
+/// Persistent user configuration for native/Web Stockfish discovery & UCI options.
+class EngineConfigDto {
+  const EngineConfigDto({
+    this.customBinaryPath,
+    this.webWorkerScriptUrl,
+    this.threads = 1,
+    this.hashMb = 32,
+    this.multiPv = 3,
+    this.limitStrength = false,
+    this.uciElo = 1500,
+    this.skillLevel = 20,
+    this.showWdl = true,
+    this.updatedAtEpochMs = 0,
+  });
+
+  factory EngineConfigDto.fromJson(Map<String, dynamic> json) {
+    return EngineConfigDto(
+      customBinaryPath: json['custom_binary_path'] as String?,
+      webWorkerScriptUrl: json['web_worker_script_url'] as String?,
+      threads: (json['threads'] as int? ?? 1).clamp(1, 16),
+      hashMb: (json['hash_mb'] as int? ?? 32).clamp(16, 1024),
+      multiPv: (json['multi_pv'] as int? ?? 3).clamp(1, 5),
+      limitStrength: json['limit_strength'] as bool? ?? false,
+      uciElo: (json['uci_elo'] as int? ?? 1500).clamp(1320, 3190),
+      skillLevel: (json['skill_level'] as int? ?? 20).clamp(0, 20),
+      showWdl: json['show_wdl'] as bool? ?? true,
+      updatedAtEpochMs: json['updated_at_epoch_ms'] as int? ?? 0,
+    );
+  }
+
+  final String? customBinaryPath;
+  final String? webWorkerScriptUrl;
+  final int threads;
+  final int hashMb;
+  final int multiPv;
+  final bool limitStrength;
+  final int uciElo;
+  final int skillLevel;
+  final bool showWdl;
+  final int updatedAtEpochMs;
+
+  EngineConfigDto copyWith({
+    String? customBinaryPath,
+    bool clearCustomBinaryPath = false,
+    String? webWorkerScriptUrl,
+    bool clearWebWorkerScriptUrl = false,
+    int? threads,
+    int? hashMb,
+    int? multiPv,
+    bool? limitStrength,
+    int? uciElo,
+    int? skillLevel,
+    bool? showWdl,
+    int? updatedAtEpochMs,
+  }) {
+    return EngineConfigDto(
+      customBinaryPath: clearCustomBinaryPath
+          ? null
+          : (customBinaryPath ?? this.customBinaryPath),
+      webWorkerScriptUrl: clearWebWorkerScriptUrl
+          ? null
+          : (webWorkerScriptUrl ?? this.webWorkerScriptUrl),
+      threads: (threads ?? this.threads).clamp(1, 16),
+      hashMb: (hashMb ?? this.hashMb).clamp(16, 1024),
+      multiPv: (multiPv ?? this.multiPv).clamp(1, 5),
+      limitStrength: limitStrength ?? this.limitStrength,
+      uciElo: (uciElo ?? this.uciElo).clamp(1320, 3190),
+      skillLevel: (skillLevel ?? this.skillLevel).clamp(0, 20),
+      showWdl: showWdl ?? this.showWdl,
+      updatedAtEpochMs: updatedAtEpochMs ?? this.updatedAtEpochMs,
+    );
+  }
+
+  EngineOptionsDto toUciOptions({int? multiPvOverride, bool analyseMode = true}) {
+    return EngineOptionsDto(
+      threads: threads,
+      hashMb: hashMb,
+      multiPv: (multiPvOverride ?? multiPv).clamp(1, 5),
+      analyseMode: analyseMode,
+      showWdl: showWdl,
+      limitStrength: limitStrength,
+      uciElo: limitStrength ? uciElo : null,
+      skillLevel: limitStrength ? skillLevel : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'custom_binary_path': customBinaryPath,
+        'web_worker_script_url': webWorkerScriptUrl,
+        'threads': threads,
+        'hash_mb': hashMb,
+        'multi_pv': multiPv,
+        'limit_strength': limitStrength,
+        'uci_elo': uciElo,
+        'skill_level': skillLevel,
+        'show_wdl': showWdl,
+        'updated_at_epoch_ms': updatedAtEpochMs,
+      };
+}
+
+/// Genuine timed handshake + depth-limited UCI verification probe result.
+class EngineProbeResultDto {
+  const EngineProbeResultDto({
+    required this.success,
+    required this.elapsedMs,
+    this.engineName,
+    this.engineAuthor,
+    this.transportLabel,
+    this.supportsWdl = false,
+    this.sampleDepth,
+    this.sampleNodes,
+    this.sampleBestMoveUci,
+    this.errorMessage,
+  });
+
+  final bool success;
+  final int elapsedMs;
+  final String? engineName;
+  final String? engineAuthor;
+  final String? transportLabel;
+  final bool supportsWdl;
+  final int? sampleDepth;
+  final int? sampleNodes;
+  final String? sampleBestMoveUci;
+  final String? errorMessage;
+}

@@ -202,6 +202,22 @@ pub unsafe extern "C" fn studio_ffi_engine_connect(
     to_cstring_raw(json)
 }
 
+/// Probes cross-platform Stockfish paths and returns structured diagnostics via C-ABI.
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 JSON bytes.
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_engine_discover(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => engine_service::handle_native_engine_discover(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
 /// Submits an epoch-tagged search request to a native Stockfish process.
 ///
 /// # Safety
@@ -366,6 +382,22 @@ pub unsafe extern "C" fn studio_ffi_select_style_move(
 ) -> *mut c_char {
     let json = match read_utf8_slice(payload_ptr, payload_len) {
         Ok(payload) => engine_service::handle_select_style_move(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
+/// Selects a deterministic, FIDE-legal built-in computer sparring move (explicitly tagged non-Stockfish).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 JSON bytes (`BuiltinSparringRequest`).
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_select_sparring_move(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => engine_service::handle_select_sparring_move(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     to_cstring_raw(json)
@@ -841,6 +873,22 @@ pub unsafe extern "C" fn studio_ffi_verify_and_merge_sync_bundle(
     to_cstring_raw(json)
 }
 
+/// Compiles any PGN into a deterministic per-ply `VideoRenderPlanDto` (`Subphase 8.1.1`).
+///
+/// # Safety
+/// If `payload_len > 0`, `payload_ptr` must point to readable UTF-8 `VideoRenderRequest` JSON.
+#[no_mangle]
+pub unsafe extern "C" fn studio_ffi_build_video_render_plan(
+    payload_ptr: *const u8,
+    payload_len: usize,
+) -> *mut c_char {
+    let json = match read_utf8_slice(payload_ptr, payload_len) {
+        Ok(payload) => curriculum_service::handle_build_video_render_plan(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    to_cstring_raw(json)
+}
+
 // ============================================================================
 // WebAssembly Linear-Memory Exports (used by Flutter Web via WebAssembly API)
 // ============================================================================
@@ -1160,6 +1208,16 @@ pub extern "C" fn studio_wasm_evaluate_gm_workflow(payload_ptr: u32, payload_len
 pub extern "C" fn studio_wasm_select_style_move(payload_ptr: u32, payload_len: u32) -> u32 {
     let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
         Ok(payload) => engine_service::handle_select_style_move(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: selects a deterministic FIDE-legal built-in offline sparring move.
+#[no_mangle]
+pub extern "C" fn studio_wasm_select_sparring_move(payload_ptr: u32, payload_len: u32) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => engine_service::handle_select_sparring_move(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     alloc_wasm_result(json)
@@ -1510,6 +1568,16 @@ pub extern "C" fn studio_wasm_verify_and_merge_sync_bundle(
 ) -> u32 {
     let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
         Ok(payload) => curriculum_service::handle_verify_and_merge_sync_bundle(payload),
+        Err(e) => invalid_utf8_json(&e),
+    };
+    alloc_wasm_result(json)
+}
+
+/// WASM entrypoint: compiles a PGN into a deterministic per-ply `VideoRenderPlanDto`.
+#[no_mangle]
+pub extern "C" fn studio_wasm_build_video_render_plan(payload_ptr: u32, payload_len: u32) -> u32 {
+    let json = match read_utf8_slice(payload_ptr as usize as *const u8, payload_len as usize) {
+        Ok(payload) => curriculum_service::handle_build_video_render_plan(payload),
         Err(e) => invalid_utf8_json(&e),
     };
     alloc_wasm_result(json)

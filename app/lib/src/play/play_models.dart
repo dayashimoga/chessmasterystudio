@@ -27,6 +27,24 @@ enum OpponentDifficultyPresetDto {
   final int? uciElo;
   final int? skillLevel;
 
+  /// Canonical difficulty wire name accepted by `crates/analysis_core::sparring`.
+  String get sparringWireName {
+    switch (this) {
+      case OpponentDifficultyPresetDto.beginner:
+        return 'beginner';
+      case OpponentDifficultyPresetDto.clubCasual:
+        return 'casual';
+      case OpponentDifficultyPresetDto.intermediate:
+        return 'intermediate';
+      case OpponentDifficultyPresetDto.strongClub:
+        return 'club';
+      case OpponentDifficultyPresetDto.master:
+        return 'expert';
+      case OpponentDifficultyPresetDto.fullStrength:
+        return 'master';
+    }
+  }
+
   EngineOptionsDto toUciOptions({required int multiPv}) {
     return EngineOptionsDto(
       threads: 1,
@@ -130,4 +148,77 @@ enum PlayGameOutcomeKind {
   drawClaimedOrAutomatic,
   resigned,
   flagged,
+}
+
+/// Opponent engine selection mode in Playing Mode (`Stage 12` / `12.1.1`).
+enum PlayOpponentMode {
+  autoPreferStockfish(
+    'Auto (Stockfish UCI -> Built-In Tactician)',
+    'auto',
+  ),
+  builtInTactician(
+    'Built-In Tactician (Offline — Not Stockfish)',
+    'builtin',
+  ),
+  stockfishOnly(
+    'Stockfish UCI Only (No Fallback)',
+    'stockfish_only',
+  );
+
+  const PlayOpponentMode(this.label, this.wireName);
+
+  final String label;
+  final String wireName;
+}
+
+/// Deterministic offline sparring move returned by `crates/analysis_core::sparring`.
+///
+/// Explicitly carries non-Stockfish provenance (`sourceTag == 'builtin_offline_sparring'`)
+/// in accordance with `ADR-0002` and `ADR-0004`.
+class BuiltinSparringMoveDto {
+  const BuiltinSparringMoveDto({
+    required this.from,
+    required this.to,
+    required this.promotion,
+    required this.uci,
+    required this.san,
+    required this.evalCpWhite,
+    required this.depthPlies,
+    required this.nodesEvaluated,
+    required this.sourceTag,
+    required this.honestLabel,
+    required this.reason,
+  });
+
+  factory BuiltinSparringMoveDto.fromJson(Map<String, dynamic> json) {
+    final String? promoRaw = json['promotion'] as String?;
+    return BuiltinSparringMoveDto(
+      from: json['from'] as String? ?? '',
+      to: json['to'] as String? ?? '',
+      promotion: promoRaw == null || promoRaw.isEmpty
+          ? null
+          : PieceKindDto.fromWire(promoRaw),
+      uci: json['uci'] as String? ?? '',
+      san: json['san'] as String? ?? '',
+      evalCpWhite: (json['eval_cp_white'] as num?)?.toInt() ?? 0,
+      depthPlies: (json['depth_plies'] as num?)?.toInt() ?? 0,
+      nodesEvaluated: (json['nodes_evaluated'] as num?)?.toInt() ?? 0,
+      sourceTag: json['source_tag'] as String? ?? 'builtin_offline_sparring',
+      honestLabel: json['honest_label'] as String? ??
+          'Built-In Tactician (Offline — Not Stockfish)',
+      reason: json['reason'] as String? ?? '',
+    );
+  }
+
+  final String from;
+  final String to;
+  final PieceKindDto? promotion;
+  final String uci;
+  final String san;
+  final int evalCpWhite;
+  final int depthPlies;
+  final int nodesEvaluated;
+  final String sourceTag;
+  final String honestLabel;
+  final String reason;
 }

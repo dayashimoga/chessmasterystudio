@@ -11,27 +11,29 @@ use serde::{Deserialize, Serialize};
 use study_core::{
     add_repertoire_move, analyze_mistake_dna_profile, analyze_opponent_pgn_dossier,
     build_builtin_study_atlas, build_builtin_visualization_labs, build_post_game_review,
-    build_repertoire_from_pgn, builtin_curriculum_modules, builtin_opening_repertoires,
-    check_knight_hop, compile_curriculum_module_json, evaluate_checkpoint,
-    evaluate_repertoire_drill_move, export_verified_sync_bundle, grade_memory_reconstruction,
-    inspect_endgame_tablebase_offline, parse_verified_syzygy_tablebase_response,
-    rank_adaptive_review_queue, sample_opponent_prep_pgn, schedule_fsrs_review,
-    search_master_games, validate_study_note, verify_and_merge_sync_bundles,
-    verify_deep_calculation_tree, AdaptiveQueueItem, CalculationBranchInput, CheckpointEvaluation,
-    CheckpointSpec, CompiledCurriculumItem, CompiledCurriculumModule, CompiledDemoStep,
-    ConceptDagReport, CurriculumError, DeepCalculationReport, EncyclopediaCategory,
-    EncyclopediaEntry, EndgameTablebaseReport, ExerciseMoveResult, ExerciseOutcomeKind,
-    ExerciseSession, ExerciseStateReport, FsrsCardState, FsrsParameters, FsrsRating,
-    FsrsReviewOutcome, GuidedArrowSpec, HintSpec, ItemAttemptSummary, ItemKind,
-    KnightHopCheckResult, MasterGameEntry, MemoryGradeReport, MemoryPiecePlacement,
-    MistakeDnaProfile, NotationSymbolEntry, OpeningRepertoire, OpponentPgnDossier,
-    PostGameReviewReport, RepertoireDrillStepResult, RepertoireSide, ReviewPlyEvalInput,
-    StudioSyncBundle, StudioSyncPayload, StudyAtlas, StudyNotebookNote, StudyTelemetryEvent,
-    SyncMergeReport, VisualizationLabsBundle,
+    build_repertoire_from_pgn, build_video_render_plan, builtin_curriculum_modules,
+    builtin_opening_repertoires, check_knight_hop, compile_curriculum_module_json,
+    evaluate_checkpoint, evaluate_repertoire_drill_move, export_verified_sync_bundle,
+    grade_memory_reconstruction, inspect_endgame_tablebase_offline,
+    parse_verified_syzygy_tablebase_response, rank_adaptive_review_queue, sample_opponent_prep_pgn,
+    schedule_fsrs_review, search_master_games_filtered, validate_study_note,
+    verify_and_merge_sync_bundles, verify_deep_calculation_tree, AdaptiveQueueItem,
+    CalculationBranchInput, CheckpointEvaluation, CheckpointSpec, CompiledCurriculumItem,
+    CompiledCurriculumModule, CompiledDemoStep, ConceptDagReport, CurriculumError,
+    DeepCalculationReport, EncyclopediaCategory, EncyclopediaEntry, EndgameTablebaseReport,
+    ExerciseMoveResult, ExerciseOutcomeKind, ExerciseSession, ExerciseStateReport, FsrsCardState,
+    FsrsParameters, FsrsRating, FsrsReviewOutcome, GuidedArrowSpec, HintSpec, ItemAttemptSummary,
+    ItemKind, KnightHopCheckResult, MasterGameEntry, MasterGameEra, MemoryGradeReport,
+    MemoryPiecePlacement, MistakeDnaProfile, NotationSymbolEntry, OpeningRepertoire,
+    OpponentPgnDossier, PostGameReviewReport, RepertoireDrillStepResult, RepertoireSide,
+    ReviewPlyEvalInput, StudioSyncBundle, StudioSyncPayload, StudyAtlas, StudyNotebookNote,
+    StudyTelemetryEvent, SyncMergeReport, VideoAspectPreset, VideoRenderPlan, VideoRenderRequest,
+    VideoResolutionPreset, VisualizationLabsBundle,
 };
 
 use crate::dto::{
     BoardSnapshotDto, BridgeEnvelope, BridgeErrorDto, CommittedTransitionDto, LegalMoveDto,
+    PieceDeltaDto,
 };
 
 /// Serializable curated arrow DTO inside a guided demo step.
@@ -968,6 +970,18 @@ pub struct ListMasterGamesRequestDto {
     /// Optional theme tag filter (`"development"`, `"endgame"`, etc.).
     #[serde(default)]
     pub theme: Option<String>,
+    /// Optional historical era filter (`"romantic"`, `"classical"`, `"hypermodern"`, `"soviet_school"`, `"modern_computational"`).
+    #[serde(default)]
+    pub era: Option<String>,
+    /// Optional strategic/tactical concept tag (`"pin"`, `"zugzwang"`, `"minority_attack"`, etc.).
+    #[serde(default)]
+    pub concept: Option<String>,
+    /// Optional player name substring filter.
+    #[serde(default)]
+    pub player: Option<String>,
+    /// Optional opening name or ECO code substring filter (`"C41"`, `"Sicilian"`, ...).
+    #[serde(default)]
+    pub opening: Option<String>,
 }
 
 /// Request payload for `studio_ffi_inspect_tablebase_position`.
@@ -1004,7 +1018,28 @@ pub fn handle_list_master_games(payload_json: &str) -> String {
             }
         }
     };
-    match search_master_games(req.query.as_deref(), req.theme.as_deref()) {
+    let era = match req.era.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => match MasterGameEra::parse_filter(raw) {
+            Some(parsed) => Some(parsed),
+            None => {
+                return serialize_curriculum_envelope(BridgeEnvelope::<Vec<MasterGameEntry>>::err(
+                    BridgeErrorDto::bridge(
+                        "InvalidPayload",
+                        format!("unknown master game era: {raw}"),
+                    ),
+                ));
+            }
+        },
+        None => None,
+    };
+    match search_master_games_filtered(
+        req.query.as_deref(),
+        req.theme.as_deref(),
+        era,
+        req.concept.as_deref(),
+        req.player.as_deref(),
+        req.opening.as_deref(),
+    ) {
         Ok(list) => serialize_curriculum_envelope(BridgeEnvelope::success(list)),
         Err(message) => serialize_curriculum_envelope(BridgeEnvelope::<Vec<MasterGameEntry>>::err(
             BridgeErrorDto::bridge("MasterGamesError", message),
@@ -1312,4 +1347,148 @@ pub fn handle_verify_and_merge_sync_bundle(payload_json: &str) -> String {
             BridgeErrorDto::bridge("SyncMergeError", message),
         )),
     }
+}
+
+/// FFI-serializable per-ply frame specification with full authoritative `BoardSnapshotDto`
+/// and `PieceDeltaDto` list (`Subphase 8.1.1`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VideoPlyFrameSpecDto {
+    /// 0-based ply index (`0` = initial board).
+    pub ply: usize,
+    /// Move notation label (`"Start"`, `"1. e4"`, `"1... c5"`).
+    pub move_number_label: String,
+    /// FIDE SAN move (`"Start"` for ply 0).
+    pub san: String,
+    /// UCI string (`""` for ply 0).
+    pub uci: String,
+    /// Mover side (`"initial"`, `"white"`, `"black"`).
+    pub side_to_move: String,
+    /// Canonical FEN from `chess_core`.
+    pub fen: String,
+    /// Move origin square highlight.
+    pub from_square: Option<String>,
+    /// Move destination square highlight.
+    pub to_square: Option<String>,
+    /// Checked king square if side-to-move is in check.
+    pub checking_king_square: Option<String>,
+    /// Directional arrow origin square.
+    pub arrow_from: Option<String>,
+    /// Directional arrow destination square.
+    pub arrow_to: Option<String>,
+    /// Optional PGN annotation text.
+    pub comment: Option<String>,
+    /// Allocated output frames (`>= 1`).
+    pub frame_count: u32,
+    /// Hold duration in milliseconds.
+    pub duration_ms: u32,
+    /// Full authoritative board snapshot for vector offscreen rendering.
+    pub snapshot: BoardSnapshotDto,
+    /// Exact piece deltas from previous ply -> this ply.
+    pub deltas: Vec<PieceDeltaDto>,
+}
+
+/// Complete FFI-serializable Game-to-Video render plan (`Subphase 8.1.1`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct VideoRenderPlanDto {
+    /// Banner title.
+    pub title: String,
+    /// White player header.
+    pub white: String,
+    /// Black player header.
+    pub black: String,
+    /// Event header.
+    pub event: String,
+    /// Date header.
+    pub date: String,
+    /// Canonical PGN result.
+    pub result: String,
+    /// Aspect ratio preset.
+    pub aspect: VideoAspectPreset,
+    /// Resolution preset.
+    pub resolution: VideoResolutionPreset,
+    /// Frame pixel width.
+    pub width: u32,
+    /// Frame pixel height.
+    pub height: u32,
+    /// Target FPS.
+    pub fps: u32,
+    /// Number of mainline moves (`frames.len() - 1`).
+    pub total_plies: usize,
+    /// Sum of `frame_count` across all plies.
+    pub total_frames: u32,
+    /// Sum of `duration_ms` across all plies.
+    pub total_duration_ms: u32,
+    /// Legal/source attribution footer text.
+    pub source_attribution: String,
+    /// Chronological per-ply frames (`0..=total_plies`).
+    pub frames: Vec<VideoPlyFrameSpecDto>,
+}
+
+/// Compiles any PGN into a deterministic per-ply [`VideoRenderPlanDto`] via `chess_core::parse_pgn`.
+pub fn handle_build_video_render_plan(payload_json: &str) -> String {
+    let req: VideoRenderRequest = match serde_json::from_str(payload_json.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            return serialize_curriculum_envelope(BridgeEnvelope::<VideoRenderPlanDto>::err(
+                BridgeErrorDto::bridge("InvalidPayload", format!("bad video plan JSON: {e}")),
+            ));
+        }
+    };
+    let plan: VideoRenderPlan = match build_video_render_plan(&req) {
+        Ok(p) => p,
+        Err(message) => {
+            return serialize_curriculum_envelope(BridgeEnvelope::<VideoRenderPlanDto>::err(
+                BridgeErrorDto::bridge("VideoPlanError", message),
+            ));
+        }
+    };
+
+    let mut dto_frames = Vec::with_capacity(plan.frames.len());
+    for f in plan.frames {
+        let Some(ref core_snap) = f.core_snapshot else {
+            return serialize_curriculum_envelope(BridgeEnvelope::<VideoRenderPlanDto>::err(
+                BridgeErrorDto::bridge(
+                    "VideoPlanError",
+                    format!("missing core snapshot at ply {}", f.ply),
+                ),
+            ));
+        };
+        dto_frames.push(VideoPlyFrameSpecDto {
+            ply: f.ply,
+            move_number_label: f.move_number_label,
+            san: f.san,
+            uci: f.uci,
+            side_to_move: f.side_to_move,
+            fen: f.fen,
+            from_square: f.from_square,
+            to_square: f.to_square,
+            checking_king_square: f.checking_king_square,
+            arrow_from: f.arrow_from,
+            arrow_to: f.arrow_to,
+            comment: f.comment,
+            frame_count: f.frame_count,
+            duration_ms: f.duration_ms,
+            snapshot: BoardSnapshotDto::from(core_snap),
+            deltas: f.core_deltas.iter().map(PieceDeltaDto::from).collect(),
+        });
+    }
+
+    serialize_curriculum_envelope(BridgeEnvelope::success(VideoRenderPlanDto {
+        title: plan.title,
+        white: plan.white,
+        black: plan.black,
+        event: plan.event,
+        date: plan.date,
+        result: plan.result,
+        aspect: plan.aspect,
+        resolution: plan.resolution,
+        width: plan.width,
+        height: plan.height,
+        fps: plan.fps,
+        total_plies: plan.total_plies,
+        total_frames: plan.total_frames,
+        total_duration_ms: plan.total_duration_ms,
+        source_attribution: plan.source_attribution,
+        frames: dto_frames,
+    }))
 }

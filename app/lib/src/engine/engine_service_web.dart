@@ -75,7 +75,7 @@ class _WebWorkerSession {
 
 /// WebAssembly Stockfish Worker bridge routing every incoming/outgoing line
 /// strictly through Rust `engine_uci::UciStateMachine` in `studio_ffi.wasm`.
-class WebEngineService implements EngineService {
+class WebEngineService implements EngineService, EngineDiagnosticsProvider {
   final Map<int, _WebWorkerSession> _sessions = <int, _WebWorkerSession>{};
   final Stopwatch _clock = Stopwatch()..start();
 
@@ -341,6 +341,26 @@ class WebEngineService implements EngineService {
     session.worker.terminate();
     final (int lo, int hi) = _splitU64(engineId);
     _wasmUciDestroy(lo.toJS, hi.toJS);
+  }
+
+  @override
+  Future<EngineDiscoveryReportDto> discoverDiagnostics({
+    String? binaryPath,
+    List<String> candidates = const <String>[],
+  }) async {
+    return EngineDiscoveryReportDto(
+      platform: 'web',
+      arch: 'wasm32',
+      subprocessSupported: false,
+      discoveredPath: binaryPath,
+      isExecutable: false,
+      sha256Hex: null,
+      probedCandidates: candidates.isNotEmpty
+          ? candidates
+          : const <String>['stockfish_worker.js'],
+      guidance:
+          'Web/PWA runs Stockfish inside an isolated WebWorker (stockfish_worker.js) communicating over UCI postMessage (ADR-0002). Configure a hosted/local Stockfish WASM worker bundle URL to enable live Web analysis.',
+    );
   }
 }
 

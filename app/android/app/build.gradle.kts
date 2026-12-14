@@ -37,6 +37,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    packaging {
+        jniLibs {
+            // Required on AGP 8+ so standalone libstockfish.so extracts into nativeLibraryDir with +x
+            useLegacyPackaging = true
+        }
+    }
 }
 
 flutter {

@@ -202,7 +202,9 @@ class StorageSyncController extends ChangeNotifier {
         customRepertoires: currentPayload.customRepertoires,
         savedPgns: currentPayload.savedPgns,
         settings: StudioSettingsSnapshotDto(
+          appThemeMode: currentPayload.settings.appThemeMode,
           themePreset: currentPayload.settings.themePreset,
+          customThemeJson: currentPayload.settings.customThemeJson,
           pieceStyle: currentPayload.settings.pieceStyle,
           coordinateMode: currentPayload.settings.coordinateMode,
           animationSpeed: currentPayload.settings.animationSpeed,

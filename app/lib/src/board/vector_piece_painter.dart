@@ -90,10 +90,16 @@ class VectorPiecePainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     canvas.drawOval(const Rect.fromLTRB(20, 84, 80, 91), shadowPaint);
 
-    if (style == VectorPieceStyle.minimalGeometric) {
-      _paintMinimalPiece(canvas, fillPaint, strokePaint, detailPaint);
-    } else {
-      _paintClassicPiece(canvas, fillPaint, strokePaint, detailPaint);
+    switch (style) {
+      case VectorPieceStyle.classicStaunton:
+        _paintClassicPiece(canvas, fillPaint, strokePaint, detailPaint);
+      case VectorPieceStyle.minimalGeometric:
+        _paintMinimalPiece(canvas, fillPaint, strokePaint, detailPaint);
+      case VectorPieceStyle.modernNeo:
+        _paintModernNeoPiece(canvas, fillPaint, strokePaint, detailPaint);
+      case VectorPieceStyle.tournamentClub:
+        _paintClassicPiece(canvas, fillPaint, strokePaint, detailPaint);
+        _paintTournamentClubAccents(canvas, detailPaint);
     }
 
     canvas.restore();
@@ -392,6 +398,156 @@ class VectorPiecePainter extends CustomPainter {
         _fillAndStrokeAll(canvas, [cross, shield, base], fillPaint, strokePaint);
         canvas.drawLine(const Offset(50, 33), const Offset(50, 70), detailPaint);
     }
+  }
+
+  /// Sleek sculptural Modern Neo silhouettes (`12.2.1`) with bold geometric
+  /// silhouettes, soft chamfers, and high-visibility inner detail arcs.
+  void _paintModernNeoPiece(
+    Canvas canvas,
+    Paint fillPaint,
+    Paint strokePaint,
+    Paint detailPaint,
+  ) {
+    final Path base = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTRB(24, 75, 76, 85),
+          const Radius.circular(5),
+        ),
+      );
+    switch (kind) {
+      case PieceKindDto.pawn:
+        final Path body = Path()
+          ..moveTo(32, 75)
+          ..quadraticBezierTo(38, 56, 42, 46)
+          ..lineTo(58, 46)
+          ..quadraticBezierTo(62, 56, 68, 75)
+          ..close();
+        final Path orb = Path()
+          ..addOval(Rect.fromCircle(center: const Offset(50, 31), radius: 14));
+        _fillAndStrokeAll(canvas, [body, orb, base], fillPaint, strokePaint);
+        canvas.drawArc(
+          Rect.fromCircle(center: const Offset(50, 31), radius: 9),
+          3.4,
+          1.6,
+          false,
+          detailPaint,
+        );
+
+      case PieceKindDto.rook:
+        final Path tower = Path()
+          ..addRRect(
+            RRect.fromRectAndCorners(
+              const Rect.fromLTRB(32, 34, 68, 75),
+              topLeft: const Radius.circular(3),
+              topRight: const Radius.circular(3),
+            ),
+          );
+        final Path parapet = Path()
+          ..moveTo(28, 34)
+          ..lineTo(28, 19)
+          ..lineTo(39, 19)
+          ..lineTo(39, 25)
+          ..lineTo(46, 25)
+          ..lineTo(46, 19)
+          ..lineTo(54, 19)
+          ..lineTo(54, 25)
+          ..lineTo(61, 25)
+          ..lineTo(61, 19)
+          ..lineTo(72, 19)
+          ..lineTo(72, 34)
+          ..close();
+        _fillAndStrokeAll(canvas, [tower, parapet, base], fillPaint, strokePaint);
+        canvas.drawLine(const Offset(36, 41), const Offset(64, 41), detailPaint);
+
+      case PieceKindDto.bishop:
+        final Path body = Path()
+          ..moveTo(31, 75)
+          ..quadraticBezierTo(32, 42, 50, 18)
+          ..quadraticBezierTo(68, 42, 69, 75)
+          ..close();
+        final Path finial = Path()
+          ..addOval(Rect.fromCircle(center: const Offset(50, 14), radius: 5));
+        _fillAndStrokeAll(canvas, [finial, body, base], fillPaint, strokePaint);
+        canvas.drawLine(const Offset(43, 33), const Offset(57, 45), detailPaint);
+
+      case PieceKindDto.knight:
+        final Path silhouette = Path()
+          ..moveTo(30, 75)
+          ..cubicTo(30, 52, 41, 48, 45, 42)
+          ..lineTo(24, 46)
+          ..quadraticBezierTo(21, 34, 38, 22)
+          ..quadraticBezierTo(47, 13, 55, 16)
+          ..cubicTo(71, 23, 73, 48, 70, 75)
+          ..close();
+        _fillAndStrokeAll(canvas, [silhouette, base], fillPaint, strokePaint);
+        canvas.drawCircle(
+          const Offset(42, 30),
+          2.6,
+          Paint()..color = detailPaint.color,
+        );
+
+      case PieceKindDto.queen:
+        final Path body = Path()
+          ..moveTo(29, 75)
+          ..lineTo(21, 30)
+          ..lineTo(38, 46)
+          ..lineTo(50, 19)
+          ..lineTo(62, 46)
+          ..lineTo(79, 30)
+          ..lineTo(71, 75)
+          ..close();
+        final List<Path> jewels = <Path>[
+          for (final Offset o in const <Offset>[
+            Offset(21, 26),
+            Offset(50, 15),
+            Offset(79, 26),
+          ])
+            (Path()..addOval(Rect.fromCircle(center: o, radius: 4))),
+        ];
+        _fillAndStrokeAll(canvas, [body, ...jewels, base], fillPaint, strokePaint);
+        canvas.drawLine(const Offset(34, 66), const Offset(66, 66), detailPaint);
+
+      case PieceKindDto.king:
+        final Path body = Path()
+          ..moveTo(29, 75)
+          ..lineTo(24, 38)
+          ..quadraticBezierTo(50, 26, 76, 38)
+          ..lineTo(71, 75)
+          ..close();
+        final Path cross = Path()
+          ..addRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTRB(47.5, 10, 52.5, 29),
+              const Radius.circular(2),
+            ),
+          )
+          ..addRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTRB(41, 15, 59, 20),
+              const Radius.circular(2),
+            ),
+          );
+        _fillAndStrokeAll(canvas, [cross, body, base], fillPaint, strokePaint);
+        canvas.drawLine(const Offset(34, 66), const Offset(66, 66), detailPaint);
+    }
+  }
+
+  /// Adds bold weighted base double-ring accents distinguishing Tournament Club
+  /// from Classic Staunton (`12.2.1`).
+  void _paintTournamentClubAccents(Canvas canvas, Paint detailPaint) {
+    final Paint boldAccent = Paint()
+      ..color = detailPaint.color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (detailPaint.strokeWidth * 1.25).clamp(1.6, 3.8)
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+    canvas.drawLine(const Offset(28, 79.5), const Offset(72, 79.5), boldAccent);
+    canvas.drawCircle(
+      const Offset(50, 63),
+      3.0,
+      Paint()..color = detailPaint.color.withValues(alpha: 0.55),
+    );
   }
 
   static Path _standardBasePath(double left, double top, double bottom) {

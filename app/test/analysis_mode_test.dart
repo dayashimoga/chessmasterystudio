@@ -295,6 +295,147 @@ void main() {
         await engineCtrl.disconnect();
       },
     );
+
+    testWidgets(
+      'rapid epoch-churn discards stale evaluations, avoids timer cancellation race, and previews PV cleanly',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final _StubAnalysisEngineService stubEngine =
+            _StubAnalysisEngineService();
+        final GameSessionController sessionCtrl = GameSessionController(
+          bridge: liveBridge,
+        );
+        await sessionCtrl.initialize();
+        addTearDown(sessionCtrl.dispose);
+
+        final EngineController engineCtrl = EngineController(
+          service: stubEngine,
+          studioBridge: liveBridge,
+        );
+        addTearDown(engineCtrl.dispose);
+
+        await tester.pumpWidget(
+          ChessMasteryStudioApp(
+            bridge: liveBridge,
+            controller: sessionCtrl,
+            engineController: engineCtrl,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await engineCtrl.connect();
+        await sessionCtrl.submitMove('e2', 'e4');
+        await sessionCtrl.submitMove('e7', 'e5');
+        await sessionCtrl.submitMove('g1', 'f3');
+        await tester.pumpAndSettle();
+        final int sid = sessionCtrl.sessionId!;
+        stubEngine.requests.clear();
+
+        // Concurrent epoch churn: epoch 1 -> epoch 2 -> epoch 3 while debounced
+        await Future.wait(<Future<void>>[
+          engineCtrl.scheduleAnalysis(
+            sessionId: sid,
+            stateEpoch: 1,
+            fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+            debounce: const Duration(milliseconds: 25),
+          ),
+          engineCtrl.scheduleAnalysis(
+            sessionId: sid,
+            stateEpoch: 2,
+            fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+            debounce: const Duration(milliseconds: 25),
+          ),
+          engineCtrl.scheduleAnalysis(
+            sessionId: sid,
+            stateEpoch: 3,
+            fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2',
+            debounce: const Duration(milliseconds: 25),
+          ),
+        ]);
+        await tester.pump(const Duration(milliseconds: 40));
+
+        // Only epoch 3 survives debounce!
+        expect(stubEngine.requests.length, 1);
+        expect(stubEngine.requests.single.$2, 3);
+
+        // Stale epoch 1 & 2 evaluations arriving out-of-order MUST be discarded
+        stubEngine.pollQueue = <EngineEvaluationDto>[
+          EngineEvaluationDto(
+            sessionId: sid,
+            stateEpoch: 1,
+            searchId: 1,
+            depth: 20,
+            seldepth: 22,
+            nodes: 9000,
+            nps: 100000,
+            timeMs: 30,
+            lines: const <PvLineDto>[
+              PvLineDto(
+                multipv: 1,
+                score: CentipawnScoreDto(value: 999),
+                bound: 'exact',
+                wdl: null,
+                uciMoves: <String>['e7e5'],
+                sanMoves: <String>['e5'],
+              ),
+            ],
+            bestMoveUci: 'e7e5',
+            ponderMoveUci: null,
+            isComplete: true,
+          ),
+        ];
+        await engineCtrl.pollOnce();
+        expect(engineCtrl.latestEvaluation, isNull);
+
+        // Matching epoch 3 evaluation updates latestEvaluation cleanly
+        stubEngine.pollQueue = <EngineEvaluationDto>[
+          EngineEvaluationDto(
+            sessionId: sid,
+            stateEpoch: 3,
+            searchId: 2,
+            depth: 12,
+            seldepth: 15,
+            nodes: 2400,
+            nps: 120000,
+            timeMs: 20,
+            lines: const <PvLineDto>[
+              PvLineDto(
+                multipv: 1,
+                score: CentipawnScoreDto(value: 45),
+                bound: 'exact',
+                wdl: null,
+                uciMoves: <String>['b8c6'],
+                sanMoves: <String>['Nc6'],
+              ),
+            ],
+            bestMoveUci: 'b8c6',
+            ponderMoveUci: null,
+            isComplete: true,
+          ),
+        ];
+        await engineCtrl.pollOnce();
+        expect(engineCtrl.latestEvaluation?.stateEpoch, 3);
+        expect(engineCtrl.latestEvaluation?.bestMoveUci, 'b8c6');
+
+        // PV line tap on Analysis panel enters isolated Preview without mutating GameSession!
+        final int sessionEpochBefore = sessionCtrl.snapshot!.epoch;
+        await tester.tap(
+          find.byKey(const ValueKey<String>('inspector_tab_analysis')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('multipv_line_1')));
+        await tester.pumpAndSettle();
+        expect(sessionCtrl.preview.isActive, isTrue);
+        expect(sessionCtrl.snapshot!.epoch, sessionEpochBefore);
+        sessionCtrl.exitPreview();
+        await tester.pump(const Duration(milliseconds: 100));
+        await engineCtrl.disconnect();
+      },
+    );
   });
 
   group('Position Editor with authoritative Rust legality enforcement', () {

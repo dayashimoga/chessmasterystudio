@@ -675,3 +675,55 @@ fn adversarial_uci_lines_and_invalid_binary_paths_fail_safely() {
     let _ = m.on_uci_line(&giant, 20);
     assert!(matches!(m.state(), EngineState::Ready));
 }
+
+#[test]
+fn cross_platform_discovery_sha256_verification_and_permission_helpers_work() {
+    use engine_uci::{
+        diagnose_engine_discovery, ensure_executable_permissions, is_subprocess_supported,
+        platform_binary_names, sha256_bytes_hex, sha256_file_hex, verify_file_sha256,
+    };
+
+    // Official NIST SHA-256 vector for "abc"
+    assert_eq!(
+        sha256_bytes_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let temp_dir = std::env::temp_dir().join(format!("cms_engine_disc_{stamp}"));
+    if let Err(e) = std::fs::create_dir_all(&temp_dir) {
+        panic!("create temp engine dir failed: {e}");
+    }
+
+    let names = platform_binary_names();
+    assert!(!names.is_empty());
+    let candidate = temp_dir.join(names[0]);
+    if let Err(e) = std::fs::write(&candidate, b"dummy-uci-binary-payload") {
+        panic!("write dummy engine failed: {e}");
+    }
+
+    let digest = match sha256_file_hex(&candidate) {
+        Ok(d) => d,
+        Err(e) => panic!("compute file sha256 failed: {e}"),
+    };
+    assert!(verify_file_sha256(&candidate, &digest).is_ok());
+    assert!(verify_file_sha256(&candidate, &"0".repeat(64)).is_err());
+
+    let exec_ready = match ensure_executable_permissions(&candidate) {
+        Ok(v) => v,
+        Err(e) => panic!("ensure permissions failed: {e}"),
+    };
+    assert!(exec_ready);
+
+    // Directory candidate must expand cleanly to platform_binary_names()
+    let report = diagnose_engine_discovery(std::slice::from_ref(&temp_dir));
+    assert_eq!(report.subprocess_supported, is_subprocess_supported());
+    assert!(report.discovered_path.is_some());
+    assert!(report.is_executable);
+    assert_eq!(report.sha256_hex.as_deref(), Some(digest.as_str()));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

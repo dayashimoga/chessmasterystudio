@@ -526,3 +526,52 @@ fn untrusted_pgn_and_fen_adversarial_corpus_fuzz_never_panics() {
         let _ = parse_fen(&fen_str);
     }
 }
+
+#[test]
+fn san_edge_malformed_inputs_compact_promo_perft0_and_type_helpers() {
+    use chess_core::{perft, BoardState, CastlingRights};
+
+    // Types helpers + Perft depth 0
+    let mut start = match BoardState::starting_position() {
+        Ok(b) => b,
+        Err(e) => panic!("starting_position failed: {e:?}"),
+    };
+    assert_eq!(perft(&mut start, 0), Ok(1));
+    assert_eq!(Square::from_index_opt(64), None);
+    let e4_sq = sq("e4");
+    assert_eq!(format!("{e4_sq:?}"), "Square(e4)");
+    let rights = CastlingRights::NONE
+        .with(CastlingRights::WHITE_KINGSIDE)
+        .without(CastlingRights::WHITE_KINGSIDE);
+    assert_eq!(rights, CastlingRights::NONE);
+
+    // Compact pawn promotion without '=' (e.g. "e8Q")
+    let promo = match parse_fen("k7/4P3/8/8/8/8/8/4K3 w - - 0 1") {
+        Ok(b) => b,
+        Err(e) => panic!("promo fen failed: {e:?}"),
+    };
+    let parsed_compact = parse_san(&promo, "e8Q");
+    assert!(matches!(
+        parsed_compact,
+        Ok(m) if m.promotion == Some(PieceKind::Queen)
+    ));
+
+    // Malformed / boundary SAN error paths on standard start + knight disambig board
+    for bad in [
+        "e4é",   // UTF-8 boundary mismatch at split_idx
+        "abxe4", // Invalid pawn capture disambig length
+        "1xe4",  // Non-file pawn capture char
+        "Nzxe4", // Bad 1-char knight file/rank disambig
+        "N12e4", // Bad 2-char knight file+rank disambig
+        "Nabc4", // Excessive 3-char disambig
+    ] {
+        assert!(
+            matches!(parse_san(&start, bad), Err(StudioError::InvalidSan(_))),
+            "expected InvalidSan for `{bad}`"
+        );
+    }
+    assert!(matches!(
+        parse_san(&promo, "e8=K"),
+        Err(StudioError::InvalidSan(_))
+    ));
+}

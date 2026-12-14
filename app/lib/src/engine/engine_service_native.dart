@@ -40,7 +40,7 @@ typedef _EngineCancelDart = Pointer<Char> Function(int engineId, int epoch);
 typedef _EngineIdOnlyNative = Pointer<Char> Function(Uint64 engineId);
 typedef _EngineIdOnlyDart = Pointer<Char> Function(int engineId);
 
-class NativeEngineService implements EngineService {
+class NativeEngineService implements EngineService, EngineDiagnosticsProvider {
   NativeEngineService({String? nativeLibraryPath})
       : _libraryPath = nativeLibraryPath;
 
@@ -49,6 +49,7 @@ class NativeEngineService implements EngineService {
 
   late final _FreeCStringDart _freeCString;
   late final _EngineConnectDart _connect;
+  late final _EngineConnectDart _discover;
   late final _EngineSearchDart _search;
   late final _EngineCancelDart _cancelEpoch;
   late final _EngineIdOnlyDart _poll;
@@ -63,6 +64,9 @@ class NativeEngineService implements EngineService {
     );
     _connect = lib.lookupFunction<_EngineConnectNative, _EngineConnectDart>(
       'studio_ffi_engine_connect',
+    );
+    _discover = lib.lookupFunction<_EngineConnectNative, _EngineConnectDart>(
+      'studio_ffi_engine_discover',
     );
     _search = lib.lookupFunction<_EngineSearchNative, _EngineSearchDart>(
       'studio_ffi_engine_search',
@@ -82,19 +86,25 @@ class NativeEngineService implements EngineService {
     if (Platform.isIOS) {
       return DynamicLibrary.process();
     }
+    final String exeDir = File(Platform.resolvedExecutable).parent.path;
     final List<String> candidates = <String>[
       if (explicitPath != null && explicitPath.isNotEmpty) explicitPath,
       if (Platform.isWindows) ...<String>[
+        '$exeDir${Platform.pathSeparator}studio_ffi.dll',
         'studio_ffi.dll',
         '../target/release/studio_ffi.dll',
         '../target/debug/studio_ffi.dll',
         'target/release/studio_ffi.dll',
         'target/debug/studio_ffi.dll',
       ] else if (Platform.isMacOS) ...<String>[
+        '$exeDir${Platform.pathSeparator}libstudio_ffi.dylib',
+        '$exeDir/../Frameworks/libstudio_ffi.dylib',
         'libstudio_ffi.dylib',
         '../target/release/libstudio_ffi.dylib',
         '../target/debug/libstudio_ffi.dylib',
       ] else ...<String>[
+        '$exeDir${Platform.pathSeparator}libstudio_ffi.so',
+        '$exeDir/lib/libstudio_ffi.so',
         'libstudio_ffi.so',
         '../target/release/libstudio_ffi.so',
         '../target/debug/libstudio_ffi.so',
@@ -256,6 +266,25 @@ class NativeEngineService implements EngineService {
     _ensureLoaded();
     final String raw = _consumeCString(_destroy(engineId));
     decodeBridgeEnvelope<bool>(raw, (dynamic d) => d as bool);
+  }
+
+  @override
+  Future<EngineDiscoveryReportDto> discoverDiagnostics({
+    String? binaryPath,
+    List<String> candidates = const <String>[],
+  }) async {
+    _ensureLoaded();
+    final String payload = jsonEncode(<String, dynamic>{
+      'binary_path': binaryPath,
+      'candidates': candidates,
+    });
+    final String raw = _withUtf8(
+      payload,
+      (Pointer<Uint8> p, int l) => _consumeCString(_discover(p, l)),
+    );
+    return decodeBridgeEnvelope(raw, (dynamic data) {
+      return EngineDiscoveryReportDto.fromJson(data as Map<String, dynamic>);
+    });
   }
 }
 

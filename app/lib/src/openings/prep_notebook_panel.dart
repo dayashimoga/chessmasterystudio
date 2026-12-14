@@ -22,6 +22,9 @@ class PrepNotebookPanel extends StatefulWidget {
     required this.activeBoardFen,
     this.onLoadPgnToBoard,
     this.onLoadFenToBoard,
+    this.onImportToRepertoire,
+    this.onExportOpeningToFsrs,
+    this.onExportAllOpeningsToFsrs,
     this.onClose,
   });
 
@@ -30,6 +33,11 @@ class PrepNotebookPanel extends StatefulWidget {
   final String activeBoardFen;
   final Future<void> Function(String pgn)? onLoadPgnToBoard;
   final Future<void> Function(String fen)? onLoadFenToBoard;
+  final Future<void> Function(String name, String pgn)? onImportToRepertoire;
+  final Future<void> Function(String targetOpponent, OpponentOpeningStatDto stat)?
+      onExportOpeningToFsrs;
+  final Future<void> Function(OpponentPgnDossierDto dossier)?
+      onExportAllOpeningsToFsrs;
   final VoidCallback? onClose;
 
   @override
@@ -384,9 +392,22 @@ class _PrepNotebookPanelState extends State<PrepNotebookPanel> {
                   _buildOpeningRow(
                     theme,
                     mutedText,
+                    dossier.targetOpponent,
                     i,
                     dossier.topOpenings[i],
                   ),
+                if (widget.onExportAllOpeningsToFsrs != null &&
+                    dossier.topOpenings.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey<String>('prep_export_all_fsrs_button'),
+                    onPressed: () {
+                      unawaited(widget.onExportAllOpeningsToFsrs!(dossier));
+                    },
+                    icon: const Icon(Icons.bolt_outlined, size: 16),
+                    label: const Text('Export All Openings -> FSRS Drills'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -398,45 +419,71 @@ class _PrepNotebookPanelState extends State<PrepNotebookPanel> {
   Widget _buildOpeningRow(
     StudioBoardTheme theme,
     Color mutedText,
+    String targetOpponent,
     int index,
     OpponentOpeningStatDto stat,
   ) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  stat.lineSan,
-                  style: TextStyle(
-                    color: theme.panelText,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
-                  ),
-                ),
-                Text(
-                  '${stat.gamesCount}g (+${stat.wins} =${stat.draws} -${stat.losses}) • ${stat.scorePct.toStringAsFixed(1)}%',
-                  style: TextStyle(color: mutedText, fontSize: 11.5),
-                ),
-              ],
+          Text(
+            stat.lineSan,
+            style: TextStyle(
+              color: theme.panelText,
+              fontWeight: FontWeight.w600,
+              fontSize: 12.5,
             ),
           ),
-          TextButton(
-            key: ValueKey<String>('prep_load_opening_$index'),
-            onPressed: () {
-              final Future<void> Function(String pgn)? cb =
-                  widget.onLoadPgnToBoard;
-              if (cb != null) {
-                unawaited(cb(stat.samplePgn));
-              } else {
-                unawaited(widget.controller.loadPgnIntoSession(stat.samplePgn));
-              }
-            },
-            child: const Text('Load Game'),
+          Text(
+            '${stat.gamesCount}g (+${stat.wins} =${stat.draws} -${stat.losses}) • ${stat.scorePct.toStringAsFixed(1)}%',
+            style: TextStyle(color: mutedText, fontSize: 11.5),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: <Widget>[
+              TextButton(
+                key: ValueKey<String>('prep_load_opening_$index'),
+                onPressed: () {
+                  final Future<void> Function(String pgn)? cb =
+                      widget.onLoadPgnToBoard;
+                  if (cb != null) {
+                    unawaited(cb(stat.samplePgn));
+                  } else {
+                    unawaited(
+                      widget.controller.loadPgnIntoSession(stat.samplePgn),
+                    );
+                  }
+                },
+                child: const Text('Load Game'),
+              ),
+              if (widget.onImportToRepertoire != null)
+                TextButton(
+                  key: ValueKey<String>('prep_send_repertoire_$index'),
+                  onPressed: () {
+                    unawaited(
+                      widget.onImportToRepertoire!(
+                        'Prep ($targetOpponent): ${stat.lineSan}',
+                        stat.samplePgn,
+                      ),
+                    );
+                  },
+                  child: const Text('→ Repertoire'),
+                ),
+              if (widget.onExportOpeningToFsrs != null)
+                TextButton(
+                  key: ValueKey<String>('prep_export_fsrs_$index'),
+                  onPressed: () {
+                    unawaited(
+                      widget.onExportOpeningToFsrs!(targetOpponent, stat),
+                    );
+                  },
+                  child: const Text('→ FSRS Drill'),
+                ),
+            ],
           ),
         ],
       ),

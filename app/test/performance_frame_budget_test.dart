@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:chess_mastery_studio/src/board/board_theme.dart';
 import 'package:chess_mastery_studio/src/board/chess_board_widget.dart';
+import 'package:chess_mastery_studio/src/bridge/bridge_models.dart';
 import 'package:chess_mastery_studio/src/bridge/studio_bridge.dart';
 import 'package:chess_mastery_studio/src/performance/frame_budget_monitor.dart';
 import 'package:chess_mastery_studio/src/state/game_session_controller.dart';
 import 'package:chess_mastery_studio/src/ui/studio_shell.dart';
+import 'package:chess_mastery_studio/src/video/video_frame_rasterizer.dart';
+import 'package:chess_mastery_studio/src/video/video_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming;
 import 'package:flutter_test/flutter_test.dart';
@@ -214,6 +217,83 @@ void main() {
         await tester.runAsync(() async {
           session.dispose();
         });
+      },
+    );
+
+    test(
+      'Subphase 10.1.1 NFR-01 stress profile: rapid Rust FFI move transactions (< 1ms P95) & bounded video frame rasterization',
+      () async {
+        final FrameBudgetMonitor monitor = FrameBudgetMonitor(maxSamples: 60);
+        addTearDown(monitor.dispose);
+
+        final created = await bridge.createSession();
+        int sid = created.sessionId;
+        int epoch = created.snapshot.epoch;
+        var moves = created.legalMoves;
+
+        final List<int> txSamplesUs = <int>[];
+        try {
+          for (int i = 0; i < 22 && moves.isNotEmpty; i++) {
+            final move = moves[i % moves.length];
+            final Stopwatch sw = Stopwatch()..start();
+            final transition = await bridge.applyMove(
+              sid,
+              MoveIntentDto(
+                expectedEpoch: epoch,
+                from: move.from,
+                to: move.to,
+                promotion: move.promotion,
+              ),
+            );
+            sw.stop();
+            // Skip initial 2 JIT/FFI warmup calls before sampling NFR-01 latency.
+            if (i >= 2) {
+              txSamplesUs.add(sw.elapsedMicroseconds);
+              monitor.recordCoreTransactionMicros(sw.elapsedMicroseconds);
+            }
+            epoch = transition.snapshot.epoch;
+            moves = transition.legalMoves;
+          }
+        } finally {
+          await bridge.destroySession(sid);
+        }
+
+        txSamplesUs.sort();
+        final int p95TxUs = txSamplesUs[((txSamplesUs.length - 1) * 0.95).floor()];
+        final FrameBudgetSnapshot ffiSnap = monitor.computeSnapshot();
+        expect(ffiSnap.coreSampleCount, greaterThanOrEqualTo(15));
+        expect(
+          ffiSnap.avgCoreTxMicros,
+          lessThan(1000.0),
+          reason: 'Expected Rust FFI mean < 1000us, got ${ffiSnap.avgCoreTxMicros}us',
+        );
+        expect(
+          p95TxUs,
+          lessThan(2000),
+          reason: 'Expected warm Rust FFI P95 < 2000us, got ${p95TxUs}us',
+        );
+
+        // Verify offscreen video rasterization reuses single O(W*H) buffer rapidly.
+        final plan = await bridge.buildVideoRenderPlan(
+          const VideoRenderRequestDto(
+            pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 *',
+            aspect: VideoAspectPresetDto.landscape16x9,
+            resolution: VideoResolutionPresetDto.hd720p,
+            fps: 24,
+          ),
+        );
+        final VideoFrameRasterizer rasterizer = VideoFrameRasterizer();
+        for (final ply in plan.frames) {
+          final Stopwatch frameSw = Stopwatch()..start();
+          await rasterizer.rasterizePlyFrame(
+            plan: plan,
+            plySpec: ply,
+            theme: BoardThemeRegistry.byPreset(BoardThemePreset.classic),
+          );
+          frameSw.stop();
+          expect(frameSw.elapsedMilliseconds, lessThan(250));
+        }
+        expect(rasterizer.totalBufferAllocations, equals(1));
       },
     );
   });

@@ -9,9 +9,10 @@ use std::sync::{Mutex, OnceLock};
 
 use analysis_core::{
     build_grounded_fact_sheet, build_llm_coach_prompt, diagnose_candidate_move,
-    evaluate_gm_thinking_workflow, explain_position_with_adapter, CandidateMoveDiagnosis,
-    CandidateMoveEvalInput, CoachExplanationResponse, GmWorkflowInput, GmWorkflowReport,
-    GroundedLlmPromptPayload, GroundedPvSummary, OfflineGroundedCoach,
+    evaluate_gm_thinking_workflow, explain_position_with_adapter, select_builtin_sparring_move,
+    BuiltinSparringMove, BuiltinSparringRequest, CandidateMoveDiagnosis, CandidateMoveEvalInput,
+    CoachExplanationResponse, GmWorkflowInput, GmWorkflowReport, GroundedLlmPromptPayload,
+    GroundedPvSummary, OfflineGroundedCoach,
 };
 use chess_core::GameSession;
 use engine_uci::{
@@ -28,7 +29,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 #[cfg(not(target_arch = "wasm32"))]
-use engine_uci::NativeUciEngine;
+use engine_uci::{diagnose_engine_discovery, EngineDiscoveryReport, NativeUciEngine};
 
 static NEXT_ENGINE_ID: AtomicU64 = AtomicU64::new(1);
 static MACHINES: OnceLock<Mutex<BTreeMap<u64, UciStateMachine>>> = OnceLock::new();
@@ -198,6 +199,63 @@ pub fn handle_native_engine_connect(_payload_json: &str) -> String {
         "UnsupportedPlatform",
         "Native OS child-process engine unavailable on WebAssembly; use WebWorker transport",
     )
+}
+
+/// Probes cross-platform Stockfish paths and returns structured availability diagnostics.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn handle_native_engine_discover(payload_json: &str) -> String {
+    let req: EngineConnectRequestDto = if payload_json.trim().is_empty() {
+        EngineConnectRequestDto::default()
+    } else {
+        match serde_json::from_str(payload_json) {
+            Ok(r) => r,
+            Err(e) => {
+                return err_json::<EngineDiscoveryReport>(
+                    "InvalidJson",
+                    format!("Invalid discover payload: {e}"),
+                )
+            }
+        }
+    };
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(explicit) = req
+        .binary_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        candidates.push(PathBuf::from(explicit));
+    }
+    candidates.extend(req.candidates.into_iter().map(PathBuf::from));
+    let report = diagnose_engine_discovery(&candidates);
+    serialize_envelope(BridgeEnvelope::success(report))
+}
+
+/// Fallback when compiled for `wasm32`: returns WebWorker discovery guidance.
+#[cfg(target_arch = "wasm32")]
+pub fn handle_native_engine_discover(_payload_json: &str) -> String {
+    #[derive(Serialize)]
+    struct WebDiscoveryReport {
+        platform: &'static str,
+        arch: &'static str,
+        subprocess_supported: bool,
+        discovered_path: Option<String>,
+        is_executable: bool,
+        sha256_hex: Option<String>,
+        probed_candidates: Vec<String>,
+        guidance: &'static str,
+    }
+    serialize_envelope(BridgeEnvelope::success(WebDiscoveryReport {
+        platform: "web",
+        arch: "wasm32",
+        subprocess_supported: false,
+        discovered_path: None,
+        is_executable: false,
+        sha256_hex: None,
+        probed_candidates: vec!["stockfish_worker.js".to_owned()],
+        guidance: "Web/PWA uses isolated WebWorker UCI transport (`stockfish_worker.js`). Configure a Stockfish WASM worker script URL when using local live analysis.",
+    }))
 }
 
 /// Submits a search request to a connected native engine.
@@ -680,5 +738,23 @@ pub fn handle_select_style_move(payload_json: &str) -> String {
     match select_style_move_from_evaluation(&req.fen, &req.evaluation, req.style) {
         Ok(picked) => serialize_envelope(BridgeEnvelope::success(picked)),
         Err(e) => err_from_engine::<Option<StyledEngineMove>>(&e),
+    }
+}
+
+/// Selects a deterministic, FIDE-legal built-in computer sparring move (`Subphase 12.1.1`)
+/// with explicit non-Stockfish provenance when external Stockfish UCI is unavailable.
+pub fn handle_select_sparring_move(payload_json: &str) -> String {
+    let req: BuiltinSparringRequest = match serde_json::from_str(payload_json) {
+        Ok(r) => r,
+        Err(e) => {
+            return err_json::<BuiltinSparringMove>(
+                "InvalidPayload",
+                format!("Failed to parse select_sparring_move payload: {e}"),
+            );
+        }
+    };
+    match select_builtin_sparring_move(&req) {
+        Ok(picked) => serialize_envelope(BridgeEnvelope::success(picked)),
+        Err(msg) => err_json::<BuiltinSparringMove>("SparringMoveFailed", msg),
     }
 }

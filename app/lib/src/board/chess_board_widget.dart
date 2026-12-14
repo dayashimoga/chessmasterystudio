@@ -621,7 +621,7 @@ class _ChessBoardViewState extends State<ChessBoardView>
                                 RepaintBoundary(
                                   child: CustomPaint(
                                     size: Size.square(boardSize),
-                                    painter: _BoardSquaresPainter(
+                                    painter: BoardSquaresPainter(
                                       theme: widget.theme,
                                       flipped: widget.flipped,
                                       selectedSquare: _effectiveSelectedSquare,
@@ -956,8 +956,8 @@ class _ChessBoardViewState extends State<ChessBoardView>
   }
 }
 
-class _BoardSquaresPainter extends CustomPainter {
-  _BoardSquaresPainter({
+class BoardSquaresPainter extends CustomPainter {
+  BoardSquaresPainter({
     required this.theme,
     required this.flipped,
     required this.selectedSquare,
@@ -1091,7 +1091,7 @@ class _BoardSquaresPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BoardSquaresPainter oldDelegate) {
+  bool shouldRepaint(covariant BoardSquaresPainter oldDelegate) {
     return oldDelegate.theme != theme ||
         oldDelegate.flipped != flipped ||
         oldDelegate.selectedSquare != selectedSquare ||

@@ -21,7 +21,12 @@ pub use playing::{
     StyledEngineMove,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use process::{discover_stockfish_binary, validate_binary_path, NativeUciEngine};
+pub use process::{
+    default_platform_search_dirs, diagnose_engine_discovery, discover_stockfish_binary,
+    ensure_executable_permissions, has_execute_permission, is_subprocess_supported,
+    platform_binary_names, sha256_bytes_hex, sha256_file_hex, validate_binary_path,
+    verify_file_sha256, EngineDiscoveryReport, NativeUciEngine,
+};
 pub use types::{
     normalize_cp_for_white, normalize_mate_for_white, EngineError, EngineEvaluation, EngineOptions,
     EngineState, EngineStatusReport, NormalizedScore, PvLine, ScoreBound, SearchLimit,
